@@ -3,8 +3,9 @@
 ## Terminal
 
 - [ ] Home Assistant version: its site shows a critical security notice to update to 2026.12.2 or later
-- [ ] Email address for commits, before the first commit
+- [ ] Commit address: compare with https://github.com/settings/emails before the first push
 - [ ] Bench test: all points in [bench-test.md](bench-test.md)
+- [ ] Install the Home Assistant package ([home-assistant.md](home-assistant.md)); needed from bench test 8 on
 - [ ] Board: is there an LED, and on which pin; labels confirmed with the wire test
 - [x] Board: 4 MB flash, ESP32-D0WD-V3, CP2102 USB chip. Starts, joins Wi-Fi, sets its clock, appears in Home Assistant
 - [ ] Board: keypad and latch keep working with the broker and Wi-Fi off

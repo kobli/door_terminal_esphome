@@ -2,6 +2,30 @@
 
 Needs the MQTT integration. Tested with Home Assistant 2026.12.3.
 
+## What is in the package
+
+It manages codes and keeps the access log. It is a YAML configuration file with a Python helper, not an add-on or a HACS
+integration. The device itself, with its lock, settings and *Access* entity, comes from the terminal through MQTT discovery
+and works without the package.
+
+| File in `homeassistant/` | Purpose |
+|---|---|
+| `packages/smartlock.yaml` | Scripts, automations and sensors |
+| `smartlock/smartlock.py` | Stores the codes and the log; needs no extra Python libraries |
+| `dashboards/smartlock.yaml` | Optional page with the code list, recent access and the scripts |
+
+In the background it:
+
+- sends codes to the selected devices, and delivers changes later to a device that is offline,
+- downloads the access log and stores it permanently,
+- shows a notification for lockouts, paused guest codes and lost log records.
+
+Good to know:
+
+- It handles every device under `smartlock/` on the broker, so one installation serves all terminals and later the handles.
+- New codes and "show the digits" display the digits in a notification until it is dismissed.
+- It is a first version. A real integration with an edit screen may replace it, see [decisions.md](decisions.md).
+
 ## Installation
 
 1. Copy `homeassistant/packages/smartlock.yaml` to `/config/packages/` and `homeassistant/smartlock/smartlock.py` to
