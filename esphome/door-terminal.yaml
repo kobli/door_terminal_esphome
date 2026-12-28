@@ -1,0 +1,94 @@
+# Smart door terminal on an ESP32 dev board (e.g. Hadex M432F, ESP-WROOM-32).
+# For another terminal, copy this file and change the names.
+substitutions:
+  name: front-door            # unique; also the MQTT topic smartlock/front-door
+  friendly_name: Front door
+  timezone: Europe/Prague
+  pin_row_1: GPIO16           # board label RX2 or D16
+  pin_row_2: GPIO17           # board label TX2 or D17
+  pin_row_3: GPIO18
+  pin_row_4: GPIO19
+  pin_col_1: GPIO21
+  pin_col_2: GPIO22
+  pin_col_3: GPIO23
+  pin_latch: GPIO26
+  pin_backlight: GPIO27
+
+esphome:
+  name: ${name}
+  friendly_name: ${friendly_name}
+
+esp32:
+  board: esp32dev
+  flash_size: 4MB
+  framework:
+    type: esp-idf
+
+external_components:
+  - source: ../components
+    components: [door_terminal]
+
+logger:
+  level: DEBUG
+  logs:
+    matrix_keypad: INFO       # its debug log contains every pressed digit
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  reboot_timeout: 0s          # the door must keep working without Wi-Fi
+
+ota:
+  - platform: esphome
+    password: !secret ota_password
+
+mqtt:
+  broker: !secret mqtt_broker
+  username: !secret mqtt_username
+  password: !secret mqtt_password
+  topic_prefix: smartlock/${name}
+  log_topic: null             # logs stay on the device
+  reboot_timeout: 0s
+  idf_send_async: true        # a slow network must not block the keypad
+  discover_ip: false
+  discovery_unique_id_generator: mac
+  # Before connecting the real latch, see docs/security.md:
+  # port: 8883
+  # certificate_authority: !secret mqtt_ca
+
+time:
+  - platform: sntp
+    id: door_clock
+    timezone: ${timezone}
+
+matrix_keypad:
+  id: keypad
+  rows:
+    - pin: ${pin_row_1}
+    - pin: ${pin_row_2}
+    - pin: ${pin_row_3}
+    - pin: ${pin_row_4}
+  columns:
+    - pin: ${pin_col_1}
+    - pin: ${pin_col_2}
+    - pin: ${pin_col_3}
+  keys: "123456789*0#"
+  debounce_time: 20         # milliseconds
+
+output:
+  - platform: ledc
+    id: backlight
+    pin: ${pin_backlight}
+    frequency: 1000Hz
+
+door_terminal:
+  keypad_id: keypad
+  time_id: door_clock
+  latch_pin: ${pin_latch}     # for a relay board that switches on LOW: {number: GPIO26, inverted: true}
+  backlight: backlight
+
+sensor:
+  - platform: wifi_signal
+    name: Wi-Fi signal
+  - platform: uptime
+    name: Uptime

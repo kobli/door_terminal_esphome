@@ -1,0 +1,36 @@
+# Dashboard: Settings > Dashboards > Add, then paste this in the raw configuration editor.
+title: Smart locks
+views:
+  - title: Codes
+    icon: mdi:key-chain
+    cards:
+      - type: markdown
+        title: Codes
+        content: |
+          {% set s = 'sensor.smart_lock_codes' %}
+          {% set names = state_attr(s, 'devices') or {} %}
+          | No. | Name | Type | Valid | Devices |
+          |---:|---|---|---|---|
+          {% for c in state_attr(s, 'codes') or [] -%}
+          | {{ c.id }} | {{ c.name | replace('|', '/') }} | {{ c.type }} | {{ c.valid_from | timestamp_custom('%d.%m.%Y %H:%M') if c.valid_from else '' }} – {{ c.valid_until | timestamp_custom('%d.%m.%Y %H:%M') if c.valid_until else '**no end**' }}{{ ', ' ~ c.max_uses ~ '×' if c.max_uses else '' }} | {% for d in c.devices %}{{ names[d.device].name }}: {{ 'deleting' if d.wanted == 'delete' else d.state }}{{ ' (' ~ d.error ~ ')' if d.error else '' }}{{ ', used ' ~ d.uses ~ '×' if d.uses is defined else '' }}{{ '<br>' if not loop.last }}{% endfor %} |
+          {% endfor %}
+
+          {% for id, d in names.items() %}
+          - **{{ d.name }}** ({{ id }}): {{ 'online' if d.online else 'offline, showing the last known state' }}{{ ', unknown codes: ' ~ d.unknown_codes | join(', ') if d.unknown_codes }}
+          {%- endfor %}
+      - type: entities
+        entities:
+          - script.smartlock_save_code
+          - script.smartlock_delete_code
+          - script.smartlock_show_code
+          - script.smartlock_import_codes
+          - script.smartlock_forget_device
+          - input_boolean.smartlock_alert_invalid
+      - type: markdown
+        title: Last access
+        content: |
+          | Time | Device | Event | Who |
+          |---|---|---|---|
+          {% for r in state_attr('sensor.smart_lock_log', 'log') or [] -%}
+          | {{ r.time | timestamp_custom('%d.%m. %H:%M:%S') if r.time is defined else 'unknown' }} | {{ r.device }} | {{ r.event | replace('_', ' ') }} | {{ r.name | default('') | replace('|', '/') }} |
+          {% endfor %}

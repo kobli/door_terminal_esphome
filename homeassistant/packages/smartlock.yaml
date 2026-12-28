@@ -1,0 +1,303 @@
+# Smart lock devices: codes, alerts and the permanent access log.
+# Installation: docs/home-assistant.md. The logic is in /config/smartlock/smartlock.py.
+
+shell_command:
+  # Runs without a shell; all data is base64, so names can't inject anything.
+  smartlock: >-
+    python3 /config/smartlock/smartlock.py {{ command }} {{ data | to_json | base64_encode }}
+
+input_boolean:
+  smartlock_alert_invalid:
+    name: Alert on every invalid code
+    icon: mdi:bell-alert
+
+script:
+  smartlock_run:
+    alias: "Smart lock: internal helper"
+    mode: queued
+    max: 200
+    fields:
+      command: {required: true}
+      data: {required: true}
+    sequence:
+      - action: shell_command.smartlock
+        data:
+          command: "{{ command }}"
+          data: "{{ data }}"
+        response_variable: output
+      - if: "{{ output.returncode != 0 }}"
+        then:
+          - action: persistent_notification.create
+            data:
+              title: Smart lock error
+              notification_id: smartlock_error
+              # stderr is deliberately not shown: it may quote a message with a code in it.
+              message: "The command {{ command }} failed (exit code {{ output.returncode }})."
+          - stop: The smart lock helper failed
+            error: true
+      - variables:
+          result: "{{ output.stdout | from_json }}"
+      - repeat:
+          for_each: "{{ result.publish }}"
+          sequence:
+            - action: mqtt.publish
+              data:
+                topic: "{{ repeat.item.topic }}"
+                payload: "{{ repeat.item.payload | string }}"
+                qos: 1
+      - if: "{{ result.overview is defined }}"
+        then:
+          - event: smartlock_overview
+            event_data: {overview: "{{ result.overview }}"}
+      - if: "{{ not result.ok }}"
+        then:
+          - action: persistent_notification.create
+            data:
+              title: Smart lock
+              notification_id: smartlock_refused
+              message: "{{ result.error }}"
+      - variables:
+          response: "{{ dict(result.items() | rejectattr(0, 'in', ['publish', 'overview'])) }}"
+      - stop: Done
+        response_variable: response
+
+  smartlock_save_code:
+    alias: "Smart lock: add or change a code"
+    icon: mdi:key-plus
+    mode: queued
+    fields:
+      name:
+        name: Name
+        required: true
+        selector: {text: }
+      type:
+        name: Type
+        description: Guest codes use only the digits 1-4, so they work on the door handles as well.
+        default: guest
+        selector:
+          select:
+            options:
+              - {label: Guest, value: guest}
+              - {label: Resident, value: resident}
+      devices:
+        name: Devices
+        description: The terminals and handles where this code works.
+        required: true
+        selector:
+          device:
+            multiple: true
+            filter:
+              - manufacturer: smartDoorTerminal
+      valid_from:
+        name: Valid from
+        selector: {datetime: }
+      valid_until:
+        name: Valid until
+        selector: {datetime: }
+      max_uses:
+        name: Number of uses
+        description: Counted separately on each device. 0 = unlimited.
+        default: 0
+        selector: {number: {min: 0, max: 1000, mode: box}}
+      pin:
+        name: Code
+        description: Leave empty for a random code (recommended).
+        selector: {text: }
+      id:
+        name: Number of an existing code
+        description: Only when changing a code. All fields are replaced; an empty code keeps the current digits.
+        selector: {number: {min: 1, max: 1000000, mode: box}}
+    sequence:
+      - action: script.smartlock_run
+        response_variable: response
+        data:
+          command: save
+          data: >-
+            {% set ns = namespace(devices=[]) %}
+            {% for d in ([devices] if devices is string else devices) %}
+              {% for i in device_attr(d, 'identifiers') if i[0] == 'mqtt' and i[1].startswith('zigbee2mqtt_') %}
+                {% set ns.devices = ns.devices + [i[1][12:]] %}
+              {% endfor %}
+            {% endfor %}
+            {{ {
+              'id': id | default(none),
+              'name': name | string,
+              'type': type | default('guest'),
+              'pin': 'x' ~ (pin | default('', true)),
+              'valid_from': (valid_from | as_datetime | as_local | as_timestamp | int) if valid_from | default(false) else 0,
+              'valid_until': (valid_until | as_datetime | as_local | as_timestamp | int) if valid_until | default(false) else 0,
+              'max_uses': max_uses | default(0) | int,
+              'devices': ns.devices
+            } }}
+      - if: "{{ response.ok }}"
+        then:
+          - action: persistent_notification.create
+            data:
+              title: "Code {{ response.id }}: {{ name }}"
+              notification_id: smartlock_code
+              message: >-
+                Digits: {{ response.pin_text }}{{ '
+
+                ' ~ response.warning if response.warning else '' }}
+      - stop: Done
+        response_variable: response
+
+  smartlock_delete_code:
+    alias: "Smart lock: delete a code"
+    icon: mdi:key-remove
+    mode: queued
+    fields:
+      id:
+        name: Number of the code
+        required: true
+        selector: {number: {min: 1, max: 1000000, mode: box}}
+    sequence:
+      - action: script.smartlock_run
+        response_variable: response
+        data:
+          command: delete
+          data: "{{ {'id': id | int} }}"
+      - stop: Done
+        response_variable: response
+
+  smartlock_show_code:
+    alias: "Smart lock: show the digits of a code"
+    icon: mdi:eye
+    mode: queued
+    fields:
+      id:
+        name: Number of the code
+        required: true
+        selector: {number: {min: 1, max: 1000000, mode: box}}
+    sequence:
+      - action: script.smartlock_run
+        response_variable: response
+        data:
+          command: show
+          data: "{{ {'id': id | int} }}"
+      - if: "{{ response.ok }}"
+        then:
+          - action: persistent_notification.create
+            data:
+              title: "Code {{ response.id }}: {{ response.name }}"
+              notification_id: smartlock_code
+              message: "Digits: {{ response.pin_text }}"
+      - stop: Done
+        response_variable: response
+
+  smartlock_import_codes:
+    alias: "Smart lock: import codes from a device"
+    icon: mdi:import
+    description: Reads codes that Home Assistant does not know, e.g. after its data was lost.
+    mode: queued
+    fields:
+      device:
+        name: Device name in MQTT
+        description: For example front-door.
+        required: true
+        selector: {text: }
+    sequence:
+      - action: script.smartlock_run
+        data:
+          command: import
+          data: "{{ {'device': device} }}"
+
+  smartlock_forget_device:
+    alias: "Smart lock: forget a removed device"
+    icon: mdi:lock-off
+    mode: queued
+    fields:
+      device:
+        name: Device name in MQTT
+        required: true
+        selector: {text: }
+    sequence:
+      - action: script.smartlock_run
+        data:
+          command: forget_device
+          data: "{{ {'device': device} }}"
+
+automation:
+  - id: smartlock_messages
+    alias: "Smart lock: process device messages"
+    mode: queued
+    max: 500
+    triggers:
+      - {trigger: mqtt, topic: smartlock/+/info}
+      - {trigger: mqtt, topic: smartlock/+/codes, qos: 1}
+      - {trigger: mqtt, topic: smartlock/+/result, qos: 1}
+      - {trigger: mqtt, topic: smartlock/+/log, qos: 1}
+      - {trigger: mqtt, topic: smartlock/+/status, qos: 1}
+      - {trigger: mqtt, topic: smartlock/+, qos: 1}
+    conditions:
+      # Confirmations of log records and plain state changes need no processing.
+      - "{{ not (trigger.topic.endswith('/result') and '\"request_id\"' not in trigger.payload) }}"
+      - "{{ trigger.topic.count('/') == 2 or '\"users\"' in trigger.payload }}"
+    actions:
+      - action: script.smartlock_run
+        response_variable: response
+        data:
+          command: message
+          data: "{{ {'topic': trigger.topic, 'payload': trigger.payload} }}"
+      - if: "{{ response.lost | default(0) > 0 }}"
+        then:
+          - action: persistent_notification.create
+            data:
+              title: Access log incomplete
+              message: >-
+                {{ response.lost }} records of {{ response.device }} were overwritten before Home Assistant could
+                download them.
+
+  - id: smartlock_start
+    alias: "Smart lock: load the overview"
+    triggers:
+      - {trigger: homeassistant, event: start}
+      - {trigger: event, event_type: automation_reloaded}
+    actions:
+      - action: script.smartlock_run
+        data: {command: overview, data: {}}
+
+  - id: smartlock_alerts
+    alias: "Smart lock: alerts"
+    mode: queued
+    max: 50
+    triggers:
+      - {trigger: mqtt, topic: smartlock/+/event}
+    variables:
+      kind: "{{ trigger.payload_json.event_type }}"
+      device: "{{ trigger.topic.split('/')[1] }}"
+    conditions:
+      - >-
+        {{ kind in ['lockout', 'guest_paused'] or
+           (kind == 'invalid' and is_state('input_boolean.smartlock_alert_invalid', 'on')) }}
+    actions:
+      # Use the event smartlock_alert in your own automation, e.g. to notify a phone.
+      - event: smartlock_alert
+        event_data: {device: "{{ device }}", kind: "{{ kind }}"}
+      - action: persistent_notification.create
+        data:
+          title: "Door alert: {{ device }}"
+          message: >-
+            {{ {'lockout': 'Keypad locked after too many wrong codes.',
+                'guest_paused': 'Guest codes are paused after too many wrong attempts. Resident codes still work.',
+                'invalid': 'An invalid code was entered.'}[kind] }}
+            ({{ now().strftime('%d.%m. %H:%M') }})
+
+template:
+  - triggers:
+      - {trigger: event, event_type: smartlock_overview}
+    sensor:
+      - name: Smart lock codes
+        unique_id: smartlock_codes
+        icon: mdi:key-chain
+        state: "{{ trigger.event.data.overview.codes | count }}"
+        attributes:
+          codes: "{{ trigger.event.data.overview.codes }}"
+          devices: "{{ trigger.event.data.overview.devices }}"
+      - name: Smart lock log
+        unique_id: smartlock_log
+        icon: mdi:clipboard-text-clock
+        state: "{{ trigger.event.data.overview.log | count }}"
+        attributes:
+          log: "{{ trigger.event.data.overview.log }}"
+          lost_records: "{{ trigger.event.data.overview.lost_records }}"

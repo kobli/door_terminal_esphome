@@ -1,0 +1,9 @@
+build/
+esphome/.esphome/
+secrets.yaml
+__pycache__/
+.pytest_cache/
+dev/data/
+*.pem
+*.key
+*.crt
