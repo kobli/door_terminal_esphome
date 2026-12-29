@@ -9,6 +9,7 @@
 - Drives a latch output for a configurable time, on a valid code or on command from Home Assistant.
 - 3x4 matrix keypad: `#` confirms, `*` clears.
 - Keypad backlight: on at night (configurable times), short inversion on a key press, unlatch and wrong code.
+- During a lockout the keypad does not react to keys at all.
 - Wi-Fi and over-the-air updates.
 - Every terminal has its own settings, stored on it. The timezone is set in its ESPHome configuration.
 

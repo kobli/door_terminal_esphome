@@ -188,6 +188,22 @@ static void test_lockout() {
   fail5();
   CHECK(r.t->locked_out());
   CHECK(!r.opens("123456#"));
+  r.run(1000);  // the signal for the last wrong code is over
+  const size_t sent = r.host.sent.size();
+  for (char key : std::string("123456#*")) {
+    r.t->key(key);
+    CHECK(r.host.light == 0);  // the keypad does not react
+  }
+  CHECK(r.host.sent.size() == sent);
+  r.run(MINUTE - 2000);
+  CHECK(r.t->locked_out());
+  r.t->key('9');  // not kept: one digit more would make the next entry wrong
+  r.run(2000);
+  CHECK(!r.t->locked_out());
+  r.t->key('1');
+  CHECK(r.host.light == 100);
+  CHECK(r.opens("23456#"));
+  fail5();
   r.run(MINUTE);
   CHECK(!r.t->locked_out());
   fail5();

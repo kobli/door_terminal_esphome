@@ -17,6 +17,7 @@
 | Pausing guest codes leaves resident codes working | Somebody typing nonsense must not lock residents out for a day |
 | A success does not reset the guest limit | Otherwise every resident coming home would give an attacker new attempts |
 | Lockout and guest pause survive a reboot | Cutting the power must not help |
+| Keys are ignored during a lockout, without a backlight signal | Blinking suggests that the keypad accepts codes. Nothing typed then is kept for later |
 | Use is counted before the door opens | A power cut must not make a one-time code reusable |
 | Latch has its own hardware timer | The main loop can be blocked for seconds by the network |
 | Unlatch commands are ignored for 3 s after connecting, and retained commands are removed | A forgotten retained message would open the door on every reconnect |

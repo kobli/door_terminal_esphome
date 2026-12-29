@@ -108,6 +108,8 @@ void Terminal::clear_entry_() {
 }
 
 void Terminal::key(char key) {
+  if (this->locked_out())
+    return;  // no reaction at all, so it is clear that typing is pointless
   this->flash_(FLASH_KEY_MS);
   if (this->caps_.enter_key && key == '*') {
     this->clear_entry_();
@@ -149,10 +151,6 @@ void Terminal::submit_() {
   const uint8_t length = this->entry_len_;
   this->clear_entry_();
 
-  if (this->locked_out()) {
-    this->flash_(FLASH_WRONG_MS);
-    return;
-  }
   const Code *code = this->store_.find_pin(pin);
   const bool guest_style = this->counts_as_guest_(pin);
   if (code == nullptr)

@@ -2,15 +2,22 @@
 
 ## Terminal
 
-- [ ] Home Assistant version: its site shows a critical security notice to update to 2026.12.2 or later
+- [x] Home Assistant version: 2026.12.3, newer than the 2026.12.2 its security notice asks for
 - [ ] Commit address: compare with https://github.com/settings/emails before the first push
-- [ ] Bench test: all points in [bench-test.md](bench-test.md)
-- [ ] Install the Home Assistant package ([home-assistant.md](home-assistant.md)); needed from bench test 8 on
-- [ ] Board: is there an LED, and on which pin; labels confirmed with the wire test
+- [x] Bench test with a wire and LEDs, see [bench-test.md](bench-test.md)
+- [ ] Bench test 18: time-limited code without a known time, skipped on the board (covered by the unit tests)
+- [ ] Bench test with the real keypad: order of its wires, bouncing, cable
+- [x] Install the Home Assistant package ([home-assistant.md](home-assistant.md))
+- [x] Board: pin labels confirmed with the wire test
+- [ ] Board: is there an LED, and on which pin
 - [x] Board: 4 MB flash, ESP32-D0WD-V3, CP2102 USB chip. Starts, joins Wi-Fi, sets its clock, appears in Home Assistant
-- [ ] Board: keypad and latch keep working with the broker and Wi-Fi off
+- [x] Board: keypad and latch keep working with the broker and Wi-Fi off
+- [ ] Wi-Fi: after a reset the first two attempts can fail with "Authentication Failed"; it connects after about 8 s. Cause
+      unknown
+- [ ] Clock: known only about 30 s after a reset or power-on, time-limited codes are refused until then. A time server in the
+      local network may be faster
 - [ ] Board: free memory with 50 codes
-- [ ] Wi-Fi at the final position: on the desk the signal was only -77 to -85 dBm
+- [ ] Wi-Fi at the final position: on the desk the signal was -65 to -85 dBm
 - [x] Firmware compiles with ESPHome 2026.12.2, log partition included (52 % of the app space used)
 
 ## Before the real door

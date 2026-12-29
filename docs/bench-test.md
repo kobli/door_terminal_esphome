@@ -27,7 +27,29 @@ D26 ──┬── 330 Ω ──►|── GND      D27 ──┬── 330 Ω 
 - The order of the keypad's wires differs between models. With the keypad disconnected, hold a key and find the two connected
   wires with a multimeter. Keys 1 and 2 share row 1, keys 1 and 4 share column 1.
 - The keypad needs no power, only its 7 row and column wires.
-- Without a keypad, briefly connect a row pin with a column pin. A bouncing wire can count as several presses.
+- Pull-downs of 2.2-10 kΩ and LED resistors of 180-330 Ω work as well.
+
+### Without a keypad
+
+Run each of the 7 pins to its own breadboard strip. Plug one end of a wire into a column and briefly touch a row with the
+other end. Never touch 3V3, VIN, GND, D26 or D27 with it.
+
+| | Column 1 (D21) | Column 2 (D22) | Column 3 (D23) |
+|---|---|---|---|
+| **Row 1 (RX2)** | 1 | 2 | 3 |
+| **Row 2 (TX2)** | 4 | 5 | 6 |
+| **Row 3 (D18)** | 7 | 8 | 9 |
+| **Row 4 (D19)** | `*` | 0 | `#` |
+
+- A bouncing wire counts as several presses; the length in *Access* shows it. Clear with `*` and start again.
+- Codes from column 3 need only one moving wire end: `999999` (resident), `666666` (1 use), `9` and `33333` (wrong codes).
+  `33331` is a guest code that differs from the wrong one.
+
+## Results
+
+| Date | Setup | Result |
+|---|---|---|
+| 2026-12-29 | Hadex M432F, wire instead of a keypad, LEDs instead of latch and backlight, Home Assistant 2026.12.3 | All passed, except the time-limited code in test 18: skipped |
 
 ## Tests
 
@@ -61,7 +83,7 @@ Install it first: [home-assistant.md](home-assistant.md).
 
 | # | Do this | Expected | OK |
 |---|---|---|---|
-| 13 | Enter `999999#` five times, then a correct code | `lockout` and an alert; the correct code is refused for 60 s | |
+| 13 | Enter a correct code (clears earlier failures), then a wrong one five times, then the correct one | `lockout` and an alert. For 60 s the keypad does not react to keys, not even with D27 | |
 | 14 | Reset the board during a lockout | Still locked, the time starts again | |
 | 15 | Enter `44444#` ten times, waiting out the lockouts | `guest_paused`; guest code refused, resident code works after the lockout | |
 | 16 | Press *Resume guest codes* | Guest code works | |

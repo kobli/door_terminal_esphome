@@ -28,7 +28,8 @@ in `tools/fake_terminal.py`. `KEEP=1 dev/end-to-end.sh` leaves a complete enviro
 ## Real board
 
 `dev/esphome.sh compile`, then `dev/esphome.sh upload /dev/ttyUSB0` and `dev/esphome.sh logs /dev/ttyUSB0` use your own
-`esphome/secrets.yaml` and the pinned ESPHome in Docker.
+`esphome/secrets.yaml` and the pinned ESPHome in Docker. Later updates also work over Wi-Fi:
+`dev/esphome.sh upload <address of the board>`.
 
 ```sh
 MQTT_USERNAME=… MQTT_PASSWORD=… build/venv/bin/python tests/protocol/test_protocol.py --host <broker> --device front-door
