@@ -55,7 +55,7 @@ other end. Never touch 3V3, VIN, GND, D26 or D27 with it.
 
 "Access" is the *Access* entity of the device in Home Assistant. Expected values assume default settings.
 
-### A. Without the Home Assistant package
+### A. Without the key manager
 
 | # | Do this | Expected | OK |
 |---|---|---|---|
@@ -67,9 +67,9 @@ other end. Never touch 3V3, VIN, GND, D26 or D27 with it.
 | 6 | Unlock the device in Home Assistant | D26 on for 5 s; `remote_unlatch` | |
 | 7 | Set *Unlatch time* to 2, reset the board, unlock again | D26 on for 2 s | |
 
-### B. With the package
+### B. With the key manager
 
-Install it first: [home-assistant.md](home-assistant.md).
+Install it first, see `docs/usage.md` in `hass_key_manager`.
 
 | # | Do this | Expected | OK |
 |---|---|---|---|

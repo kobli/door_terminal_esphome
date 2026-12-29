@@ -1,6 +1,7 @@
 # Smart door terminal
 
-A keypad terminal for a door, built on a cheap ESP32 board and managed from Home Assistant.
+A keypad terminal for a door, built on a cheap ESP32 board. Codes are managed in Home Assistant by a separate project,
+`hass_key_manager`.
 
 - **Works on its own.** Codes are stored and checked on the terminal, so the door opens without Wi-Fi or Home Assistant.
 - **Temporary codes** with a start, an end and a number of uses. One code can work on several doors.
@@ -8,9 +9,9 @@ A keypad terminal for a door, built on a cheap ESP32 board and managed from Home
 - **Protection against guessing:** configurable lockout, separate limit for short guest codes, alerts.
 - **Keypad backlight** at night, with a short inversion as feedback.
 
-> **Status:** the logic, the MQTT protocol and the Home Assistant part are tested with simulated devices. On a real board, the
-> firmware starts and connects to Home Assistant; keypad and outputs are not tested yet. Do not connect it to a real door before going through
-> [docs/security.md](docs/security.md).
+> **Status:** the logic and the MQTT protocol are tested with simulated devices. A real board passed the
+> [bench test](docs/bench-test.md) with a wire and LEDs; the real keypad and a latch are not tested yet. Do not connect it to
+> a real door before going through [docs/security.md](docs/security.md).
 
 ## How it fits together
 
@@ -26,7 +27,8 @@ keypad ── ESP32 terminal ── MQTT broker ── Home Assistant (codes, al
 2. Copy `esphome/secrets.example.yaml` to `esphome/secrets.yaml` and fill it in.
 3. Set the name, timezone and pins at the top of `esphome/door-terminal.yaml`.
 4. Flash it over USB with [ESPHome](https://esphome.io) 2026.12 or newer: `esphome run esphome/door-terminal.yaml`
-5. Set up Home Assistant: [docs/home-assistant.md](docs/home-assistant.md).
+5. The terminal appears in Home Assistant under *Settings > Devices > MQTT* on its own, with its lock, settings and *Access*
+   entity. To manage codes and keep the access log, install the integration from `hass_key_manager`.
 
 ## Documentation
 
@@ -36,8 +38,7 @@ keypad ── ESP32 terminal ── MQTT broker ── Home Assistant (codes, al
 | [decisions](docs/decisions.md) | What was chosen and why |
 | [hardware](docs/hardware.md) | Wiring, pins, shopping list |
 | [bench-test](docs/bench-test.md) | Breadboard wiring and test checklist |
-| [home-assistant](docs/home-assistant.md) | Installation and use |
-| [protocol](docs/protocol.md) | MQTT messages, for writing other devices or clients |
+| [protocol](docs/protocol.md) | What this terminal adds to the MQTT protocol |
 | [security](docs/security.md) | Risks and the checklist before real use |
 | [development](docs/development.md) | Building and testing |
 | [roadmap](docs/roadmap.md) / [todo](docs/todo.md) | What comes next, open questions |

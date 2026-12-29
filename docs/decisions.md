@@ -23,11 +23,11 @@
 | Unlatch commands are ignored for 3 s after connecting, and retained commands are removed | A forgotten retained message would open the door on every reconnect |
 | Log records are confirmed by Home Assistant after they are saved | "Sent" is not "stored": the broker may be up while Home Assistant is down |
 | Log carries a random log ID | After an erase, numbering starts at 1 again and must not be mistaken for old records |
-| Permanent log in SQLite, outside the recorder | Home Assistant deletes its own history after 10 days by default |
-| Python helper called by a package, for now | Enough for testing; its logic can move into a real integration later |
+| Code management is a separate project, `hass_key_manager` | It serves other locks too. The two share only MQTT messages |
+| The key manager defines the protocol, the terminal implements it | One manager, several kinds of locks |
+| Tests do not need the key manager | Each project can be built and tested alone. Its `check_lock.py` is run by hand after protocol changes |
 
 ## Open
 
 - **Lock Code Manager:** only if end dates reach the device. Today it deletes a code when it ends, so with Home Assistant
   down the code keeps working. How two of its setups share one lock is not checked either.
-- **Own Home Assistant integration** instead of the package, once handles are added.

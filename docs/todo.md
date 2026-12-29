@@ -7,7 +7,8 @@
 - [x] Bench test with a wire and LEDs, see [bench-test.md](bench-test.md)
 - [ ] Bench test 18: time-limited code without a known time, skipped on the board (covered by the unit tests)
 - [ ] Bench test with the real keypad: order of its wires, bouncing, cable
-- [x] Install the Home Assistant package ([home-assistant.md](home-assistant.md))
+- [ ] Replace the old Home Assistant package with the integration from `hass_key_manager`; its `docs/usage.md` describes how
+- [ ] Run the key manager's `check_lock.py` against the real board (the simulator passed)
 - [x] Board: pin labels confirmed with the wire test
 - [ ] Board: is there an LED, and on which pin
 - [x] Board: 4 MB flash, ESP32-D0WD-V3, CP2102 USB chip. Starts, joins Wi-Fi, sets its clock, appears in Home Assistant
@@ -28,6 +29,8 @@
 - [ ] Backup supply sized for the latch
 
 ## Lock Code Manager
+
+Less important now that `hass_key_manager` exists.
 
 - [ ] Can it send end dates to the device, and would its maintainers accept that?
 - [ ] How does it handle two setups sharing one lock?

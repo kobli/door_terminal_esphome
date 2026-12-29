@@ -9,9 +9,7 @@ python3 -m venv build/venv && build/venv/bin/pip install -r dev/requirements.txt
 | Test | Command | Time |
 |---|---|---|
 | Core logic | `cmake -S tests/core -B build/core -G Ninja && cmake --build build/core && build/core/test_core` | 1 s after building |
-| Home Assistant helper | `python3 -m unittest discover -s tests/homeassistant -p test_store.py` | 1 s |
-| Everything together, with Home Assistant | `dev/end-to-end.sh` (needs `door_sim` from the first step) | 1 min |
-| Protocol, simulated or real device | see below | 10 s |
+| Protocol, on a simulated terminal | `dev/protocol-test.sh` (needs `door_sim` from the first step) | 10 s |
 | Firmware compiles | `dev/build-firmware.sh` | long the first time, it downloads the toolchain |
 
 ## Simulated devices
@@ -23,7 +21,10 @@ build/venv/bin/python tests/protocol/test_protocol.py --port 18830 --device fron
 ```
 
 They run the same C++ code as the terminal. Press keys by publishing to `sim/front-door/keys`; the other controls are described
-in `tools/fake_terminal.py`. `KEEP=1 dev/end-to-end.sh` leaves a complete environment running.
+in `tools/fake_terminal.py`. `dev/test-env.sh stop` ends the broker.
+
+After changing messages, also run `tools/check_lock.py` from `hass_key_manager` against the simulator. It is the common check
+for all locks.
 
 ## Real board
 

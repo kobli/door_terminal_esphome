@@ -26,9 +26,8 @@ One code can be used on any number of terminals and handles.
 
 ## Home Assistant
 
-- Create, change, delete and show codes for several devices at once, with a status for each device.
-- Changes for a device that is offline are delivered when it returns.
-- Keeps the access log permanently. Alerts on lockouts and, optionally, on every invalid code.
+Codes, the permanent log and alerts belong to `hass_key_manager`. The terminal itself appears in Home Assistant through MQTT
+discovery, with its lock, settings, state and the latest access.
 
 ## Not in scope
 
