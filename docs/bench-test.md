@@ -50,6 +50,8 @@ other end. Never touch 3V3, VIN, GND, D26 or D27 with it.
 | Date | Setup | Result |
 |---|---|---|
 | 2026-12-29 | Hadex M432F, wire instead of a keypad, LEDs instead of latch and backlight, Home Assistant 2026.12.3 | All passed, except the time-limited code in test 18: skipped |
+| 2026-12-30 | Same board, trial firmware for HTTPS | Lowest free memory 68 KB with 4 browser connections and MQTT over TLS. MQTT with and without TLS, hotspot, network list, relay polarity and certificate work. One MQTT reconnect under this load |
+| 2026-12-30 | Same board, new firmware | Passed: 25, factory reset, setup through the hotspot, update on the page, LED on the board, MQTT without TLS. The others of part D are open |
 
 ## Tests
 
@@ -92,3 +94,24 @@ Install it first, see `docs/usage.md` in `hass_key_manager`.
 | 19 | Update the firmware over Wi-Fi | D26 LED stays dark the whole time | |
 
 Tests 17 and 18 also disconnect other devices that use the broker or the Wi-Fi.
+
+### D. Web page, hotspot and button
+
+With LEDs, not with a relay or latch. Tests 20-22 follow [manual.md](manual.md) word by word; correct it where it is unclear.
+
+| # | Do this | Expected | OK |
+|---|---|---|---|
+| 20 | Flash with `dev/flash.sh`, enter an old code | D26 stays dark, no reaction to keys | |
+| 21 | Set up from a phone: page opens by itself, wrong Wi-Fi password on purpose | After about 2 min the hotspot is back, now with the page password | |
+| 22 | Correct the password, open `https://<name>.local`, log in | Page with all sections; the pins under *Installation* are right | |
+| 23 | Create a code and enter it, unlatch from the page | D26 lights both times; the log shows both | |
+| 24 | Enter a code while the page is loading in two browsers | No key is lost | |
+| 25 | `curl -k https://<address>/api/state` and `curl -k -X POST https://<address>/update` | 401 and 404 | |
+| 26 | Change *Relay* to LOW | D26 is on when closed, off for the opening time. Change it back | |
+| 27 | Hold BOOT 3 s, release | The LED on the board blinks slowly, then the hotspot opens; it needs the page password and shows no codes. Normal again after 10 min | |
+| 28 | Upload a text file, then a damaged copy of the firmware, then the real one | The first two are refused and nothing changes; the third restarts, codes stay | |
+| 29 | Turn on MQTT without TLS, then with TLS and the CA certificate | Asks about the codes; connected both times; Home Assistant sends its codes | |
+| 30 | TLS with another CA certificate | Not connected | |
+| 31 | Turn MQTT off | Codes stay and can be changed on the page | |
+| 32 | Factory reset on the page, set up again, then with BOOT for 10 s | Everything is gone both times; D26 never lights | |
+| 33 | Restart, change settings that restart, update | D26 never lights | |

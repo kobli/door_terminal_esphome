@@ -10,7 +10,7 @@
 - [ ] Replace the old Home Assistant package with the integration from `hass_key_manager`; its `docs/usage.md` describes how
 - [ ] Run the key manager's `check_lock.py` against the real board (the simulator passed)
 - [x] Board: pin labels confirmed with the wire test
-- [ ] Board: is there an LED, and on which pin
+- [x] Board: the LED is on GPIO2 and works
 - [x] Board: 4 MB flash, ESP32-D0WD-V3, CP2102 USB chip. Starts, joins Wi-Fi, sets its clock, appears in Home Assistant
 - [x] Board: keypad and latch keep working with the broker and Wi-Fi off
 - [ ] Wi-Fi: after a reset the first two attempts can fail with "Authentication Failed"; it connects after about 8 s. Cause
@@ -20,6 +20,21 @@
 - [ ] Board: free memory with 50 codes
 - [ ] Wi-Fi at the final position: on the desk the signal was -65 to -85 dBm
 - [x] Firmware compiles with ESPHome 2026.12.2, log partition included (52 % of the app space used)
+
+## Web page
+
+- [x] Memory for HTTPS and MQTT over TLS, measured on the board
+- [x] Logic and page tested on the computer; the firmware starts on the board and opens its hotspot
+- [ ] Bench tests 20-33 in [bench-test.md](bench-test.md)
+- [x] Factory reset works on the board: settings and log are erased, the setup hotspot opens
+- [x] Own board updated to the new firmware and set up through the hotspot
+- [x] Firmware update on the web page works on the board; a wrong and a damaged file are still to be tried (bench test 28)
+- [ ] MQTT reconnected once while 2 browsers loaded the page all the time. Watch whether it happens in normal use
+- [ ] Limit wrong logins? ESPHome's login offers no way to; it would need an own one
+- [ ] Ready-made firmware for download, and signed updates from Home Assistant, once there are releases
+- [ ] The certificate is for the name only, so the browser also warns about the name when the page is opened by its address
+- [ ] Guest codes from `hass_key_manager` use only 1-4. For codes that are not for handles it could allow all digits; locks report
+      `guest_keys` already
 
 ## Before the real door
 

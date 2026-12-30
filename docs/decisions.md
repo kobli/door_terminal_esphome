@@ -5,15 +5,36 @@
 | ESP32 (Hadex M432F, ESP-WROOM-32) | Has Wi-Fi and enough pins, already available |
 | ESPHome with an own component | Wi-Fi, OTA, time, keypad and PWM are ready-made; only the door logic is ours |
 | Logic in plain C++, separate from ESPHome | Tested on a PC, including power cuts; the simulator runs the same code as the device |
+| Own web page, not ESPHome's `web_server` | That one shows ESPHome entities; codes and settings are not entities |
+| No `captive_portal` and no ESPHome updates | The portal adds an unprotected firmware upload and Wi-Fi form and forbids HTTPS. The page has its own update behind the login |
+| HTTPS only, with a certificate made on the terminal | Over HTTP everybody in the Wi-Fi could read codes. Without a certificate there is no page, rather than an open one |
+| HTTP in the setup hotspot | Phones open the page by themselves only over HTTP. The hotspot has a password, and no codes are shown there |
+| One firmware for everybody, everything personal on the page | No configuration file to prepare, no passwords in the firmware |
+| One name for people; the network address is made from it | Fewer fields. Host names allow no spaces, accents or underscores |
+| The name in MQTT is stored separately | Renaming the terminal must not make a new device in Home Assistant. MQTT also allows underscores |
+| Form for codes as in `hass_key_manager`: days and time instead of a date | The same everywhere, and faster for guests |
+| The language is chosen per browser, not per terminal | Everybody in the house can use their own |
+| Pins are fixed in the firmware | A wrong pin chosen on a page could drive the latch or stop the board from starting |
+| The latch pin is not touched before the relay type is chosen | A wrong guess holds the door open. The keypad is off as well, or a one-time code would be used up for nothing |
+| The hotspot never opens by itself once the Wi-Fi has worked | Otherwise jamming the Wi-Fi would open a way in |
+| The BOOT button acts on release | One can see by the LED on the board what will happen, and a stuck button does nothing |
+| Only one manager: the page, or Home Assistant when MQTT is on | Home Assistant does not notice changes made elsewhere |
+| Turning MQTT on deletes all codes | Codes of two managers never mix, so none is forgotten or differs unnoticed. Done at the next start, so a power cut cannot leave half of it |
+| Wi-Fi is started by our component | ESPHome otherwise uses a login that older firmware stored, and the setup hotspot would not open |
+| MQTT with or without TLS through a linker wrap | ESPHome decides this when it is compiled. If the wrap ever fails, the connection uses TLS |
+| Low priority for the web server | Setting up a secure connection blocked the keypad for up to 0.5 s |
+| A new firmware must run for a minute, otherwise the old one returns | Updates are also done from far away |
 | MQTT | One protocol for terminals and handles, usable outside Home Assistant |
 | Zigbee2MQTT-like messages with extra fields | Costs little and keeps Lock Code Manager possible |
 | One number per code for the whole installation, assigned by Home Assistant | Numbering per device or per group leads to collisions |
 | "Create" and "replace" are different commands | A mistake gives an error instead of overwriting somebody's code |
 | Settings and entities come from our own protocol, not from ESPHome entities | Handles and simulated devices look the same in Home Assistant |
+| Page password is stored readable | Digest login needs it, and it is also the password of the hotspot. The codes next to it are readable anyway |
 | Codes are stored readable and can be read back | Home Assistant can rebuild its list. Hashing hardly protects codes this short; flash encryption changes the chip permanently |
 | Digits only on request, never retained | Otherwise everyone who can read the broker later would see them |
 | Digits of wrong codes are not logged | Typos are nearly correct codes, or somebody's code for another door |
-| Separate limit for guest codes | 1,024 possible guest codes could all be tried within a day at 5 tries per 5 minutes |
+| Guest codes on the terminal may use all digits | The limit to 1-4 belongs to the door handles, not to the terminal. 100,000 possible codes instead of 1,024 |
+| Separate limit for guest codes | Codes that also work on handles have only 1,024 possibilities; all could be tried within a day at 5 tries per 5 minutes |
 | Pausing guest codes leaves resident codes working | Somebody typing nonsense must not lock residents out for a day |
 | A success does not reset the guest limit | Otherwise every resident coming home would give an attacker new attempts |
 | Lockout and guest pause survive a reboot | Cutting the power must not help |

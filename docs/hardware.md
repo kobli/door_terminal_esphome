@@ -2,7 +2,8 @@
 
 ## Pins
 
-All pins can be changed at the top of `esphome/door-terminal.yaml`.
+The ready-made firmware uses these pins; its web page lists them too. For other pins, change the top of
+`esphome/door-terminal.yaml` and build your own.
 
 | Function | GPIO | Usual board label |
 |---|---|---|
@@ -10,6 +11,8 @@ All pins can be changed at the top of `esphome/door-terminal.yaml`.
 | Keypad columns 1-3 | 21, 22, 23 | D21, D22, D23 |
 | Latch relay | 26 | D26 |
 | Backlight (PWM) | 27 | D27 |
+| Hotspot, factory reset | 0 | BOOT button on the board |
+| State | 2 | LED on the board |
 | Reserved: exit button, door contact | 32, 33 | D32, D33 |
 
 Avoid: 6-11 (flash), 1 and 3 (USB, RX0/TX0), 0, 2, 5, 12 and 15 (affect booting), 34-39 (input only, no pull-ups).
@@ -35,8 +38,9 @@ wire: connecting a row pin with a column pin is a key press.
   longer than about a metre.
 - 12 V supply with battery backup, sized for the latch, and a 12→5 V converter for the board.
 
-A relay module that switches on a LOW signal needs `inverted: true` on the latch pin and a pull-**up** instead of the
-pull-down. Check with a multimeter that the relay stays off while the board starts, before connecting the latch.
+A relay module that switches on a LOW signal needs a pull-**up** to 3.3 V on D26 instead of the pull-down, and *Switches on
+LOW* on the web page. Until that is chosen, the terminal does not drive the pin at all. Check with a multimeter that the
+relay stays off while the board starts, before connecting the latch.
 
 ## Power failure
 

@@ -26,7 +26,11 @@ only what is specific to the terminal. Changes to the protocol start there.
 
 Failures are forgotten after a correct code or an hour without failures. Guest failures count for the whole period.
 
+A terminal whose relay type is not chosen yet answers `not_set_up` to `UNLOCK`.
+
 ## Log
+
+Records caused by the web page have the source `web`. Turning MQTT on deletes all codes; these records have the source `system`.
 
 Unconfirmed batches are repeated after 30 s, then at growing intervals up to 10 min.
 
