@@ -1,8 +1,7 @@
 #!/bin/sh
-# Runs the pinned ESPHome on your own configuration (esphome/secrets.yaml), without installing it.
+# Runs the pinned ESPHome on esphome/door-terminal.yaml, without installing it. For logs and for other boards or pins.
 #   dev/esphome.sh compile
-#   dev/esphome.sh upload /dev/ttyUSB0     first time over USB, erases nothing but the firmware
-#   dev/esphome.sh upload 192.0.2.20      later updates over Wi-Fi, with the address of the board
+#   dev/esphome.sh upload /dev/ttyUSB0     erases nothing but the firmware
 #   dev/esphome.sh logs /dev/ttyUSB0
 set -eu
 cd "$(dirname "$0")/.."
