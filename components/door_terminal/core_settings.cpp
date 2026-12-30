@@ -15,8 +15,9 @@ static const SettingDef DEFS[SETTING_COUNT] = {
     {"guest_limit_enabled", "Guest code limit", SettingKind::BOOLEAN, 0, 1, 1, nullptr},
     {"guest_limit_failures", "Pause guest codes after failures", SettingKind::NUMBER, 1, 100, 10, nullptr},
     {"guest_limit_hours", "Guest limit period", SettingKind::NUMBER, 1, 168, 24, "h"},
-    {"guest_length", "Guest code length", SettingKind::NUMBER, 4, MAX_PIN, 5, nullptr},
-    {"resident_min_length", "Shortest resident code", SettingKind::NUMBER, 4, MAX_PIN, 6, nullptr},
+    // With an Enter key the two lengths are only suggestions for new codes. The keys are part of the protocol.
+    {"guest_length", "Length of new guest codes", SettingKind::NUMBER, MIN_PIN, MAX_PIN, 5, nullptr},
+    {"resident_min_length", "Length of new resident codes", SettingKind::NUMBER, MIN_PIN, MAX_PIN, 6, nullptr},
     {"backlight_on", "Backlight on at", SettingKind::TIME, 0, 1439, 20 * 60, nullptr},
     {"backlight_off", "Backlight off at", SettingKind::TIME, 0, 1439, 7 * 60, nullptr},
     {"backlight_brightness", "Backlight brightness", SettingKind::NUMBER, 1, 100, 100, "%"},

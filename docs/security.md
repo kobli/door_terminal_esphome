@@ -38,7 +38,7 @@ Until then, use test codes only.
 
 | Threat | Protection | What remains |
 |---|---|---|
-| Guessing at the keypad | Lockout, guest limit, alerts | 10 guesses a day. About 0.01 % per day for each guest code with random digits 0-9, but 1 % for those with only 1-4, as Home Assistant makes them. |
+| Guessing at the keypad | Lockout, guest limit, alerts | 10 guesses a day. About 0.01 % per day for each guest code with random digits 0-9, but 1 % for those with only 1-4, as Home Assistant makes them. With 4 digits it is 0.1 % and 4 %. **Resident codes have no daily limit,** only the lockout: about 1,440 guesses a day, so 14 % per day with 4 digits, and less than a day if they are only 1-4. Give residents at least 6 digits |
 | Blocking the keypad on purpose | Lockout is at most 5 min; guest pause does not affect residents | Guests can be blocked until you resume their codes |
 | Opening the keypad outside | Only keypad wires are there, the relay is indoors | |
 | Somebody else sets up a new terminal | Nothing works before the setup | The hotspot password is public. Set it up at once; if somebody was faster, reset it |

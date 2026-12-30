@@ -95,14 +95,10 @@ const char *CodeStore::check_(const Code &code, const Settings &settings) const 
   if (strspn(code.pin, this->caps_.keys.c_str()) != len)
     return "key_not_available";
   // Without an Enter key the device checks as soon as enough keys were pressed, so only one length can work.
-  if (!this->caps_.enter_key && len != settings[GUEST_LENGTH])
+  if (this->caps_.enter_key ? len < MIN_PIN : len != settings[GUEST_LENGTH])
     return "bad_length";
-  if (code.type == CodeType::GUEST) {
-    if (!this->is_guest_style(code.pin, settings))
-      return "not_a_guest_code";
-  } else if (this->caps_.enter_key && len < settings[RESIDENT_MIN_LENGTH]) {
-    return "bad_length";
-  }
+  if (code.type == CodeType::GUEST && strspn(code.pin, this->caps_.guest_keys.c_str()) != len)
+    return "not_a_guest_code";
   if (code.valid_until != 0 && code.valid_until <= code.valid_from)
     return "bad_validity";
   const Code *same_pin = this->find_pin(code.pin);

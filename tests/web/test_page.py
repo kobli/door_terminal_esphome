@@ -150,8 +150,11 @@ class PageTest(unittest.TestCase):
         self.assertRegex(form.locator("[name=pin]").input_value(), "^[0-9]{5}$")
         self.assertRegex(form.locator("[name=from]").input_value(), "T12:00$")
         # Digits are checked while typing
-        form.locator("[name=pin]").fill("1230")
+        form.locator("[name=pin]").fill("123")
         expect(form.locator("button.main")).to_be_disabled()
+        expect(form.locator("[role=status]", has_text="Needs at least 4 digits.")).to_be_visible()
+        form.locator("[name=pin]").fill("1230")
+        expect(form.locator("button.main")).to_be_enabled()
         form.locator("[name=pin]").fill("12341")
         form.locator("[name=name]").fill(HTML)
         form.locator("[name=from]").fill("2026-07-01T12:00")

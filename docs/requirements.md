@@ -26,7 +26,7 @@
 |---|---|---|
 | Doors | Front door | Front door and rooms |
 | Digits | 0-9 | 0-9; for door handles only 1-4, they have no other keys |
-| Length | 6 or more (configurable) | 5 (configurable), the same for all guest codes |
+| Length | 4 or more, 6 suggested (configurable) | 4 or more, 5 suggested (configurable) |
 | End date | Optional | Expected; Home Assistant warns if missing |
 
 One code can be used on any number of terminals and handles.

@@ -117,8 +117,8 @@ static void test_accept_and_reject() {
 static void test_code_rules() {
   Rig r;
   r.connect();
-  CHECK(r.add(1, "1234") == "bad_length");  // no guest length, so this is a short resident code
-  CHECK(r.add(1, "123456", "\"type\":\"guest\"") == "not_a_guest_code");
+  CHECK(r.add(1, "123") == "bad_length");
+  CHECK(r.add(1, "123", "\"type\":\"guest\"") == "bad_length");
   CHECK(r.add(1, "98760") == "" && r.opens("98760#") && r.set(R"({"pin_code":{"user":1,"user_enabled":false,"pin_code":null}})") == "");
   CHECK(r.add(1, "12345a") == "key_not_available");
   CHECK(r.add(1, "123456", "\"valid_from\":200,\"valid_until\":100") == "bad_validity");
@@ -294,6 +294,23 @@ static void test_no_enter_key() {
   CHECK(r.add(2, "12345") == "key_not_available");
   CHECK(r.opens("12341"));
   CHECK(!r.opens("12342"));
+}
+
+static void test_lengths() {
+  Rig r;
+  r.connect();
+  CHECK(r.add(1, "1234", "\"type\":\"guest\"") == "");
+  CHECK(r.add(2, "4321", "\"type\":\"resident\"") == "");
+  CHECK(r.add(3, "123412341234", "\"type\":\"guest\"") == "");
+  CHECK(r.add(4, "12345", "\"type\":\"resident\"") == "");  // begins with code 1, # tells them apart
+  for (const char *keys : {"1234#", "4321#", "123412341234#", "12345#"})
+    CHECK(r.opens(keys));
+  r.run(HOUR);
+  for (int i = 0; i < 10; i++) {
+    r.opens("4444#");  // as long as guest code 1, so this counts as guessing it
+    r.run(HOUR + 1);
+  }
+  CHECK(r.t->guest_paused());
 }
 
 static void test_unlatch() {
@@ -854,7 +871,7 @@ int main() {
   const std::pair<const char *, std::function<void()>> tests[] = {
       {"accept and reject", test_accept_and_reject}, {"code rules", test_code_rules}, {"validity", test_validity},
       {"max uses", test_max_uses}, {"lockout", test_lockout}, {"lockout cap", test_lockout_cap},
-      {"guest limit", test_guest_limit}, {"no enter key", test_no_enter_key}, {"unlatch", test_unlatch},
+      {"guest limit", test_guest_limit}, {"no enter key", test_no_enter_key}, {"lengths", test_lengths}, {"unlatch", test_unlatch},
       {"backlight", test_backlight}, {"log ring", test_log_ring}, {"log power cut", test_log_power_cut},
       {"log delivery", test_log_delivery}, {"no digits leak", test_no_digits_leak}, {"bad input", test_bad_input},
       {"discovery", test_discovery}, {"web setup", test_web_setup}, {"web config rules", test_web_config_rules},

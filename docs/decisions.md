@@ -34,6 +34,7 @@
 | Digits only on request, never retained | Otherwise everyone who can read the broker later would see them |
 | Digits of wrong codes are not logged | Typos are nearly correct codes, or somebody's code for another door |
 | Guest codes on the terminal may use all digits | The limit to 1-4 belongs to the door handles, not to the terminal. 100,000 possible codes instead of 1,024 |
+| Codes need only 4 digits; the length settings are suggestions | Wanted by the owner. `#` ends the entry, so no common length is needed. The suggestions stay at 5 and 6, because short codes are easier to guess, see [security.md](security.md) |
 | Separate limit for guest codes | Codes that also work on handles have only 1,024 possibilities; all could be tried within a day at 5 tries per 5 minutes |
 | Pausing guest codes leaves resident codes working | Somebody typing nonsense must not lock residents out for a day |
 | A success does not reset the guest limit | Otherwise every resident coming home would give an attacker new attempts |

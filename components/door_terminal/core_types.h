@@ -8,6 +8,7 @@
 namespace doorcore {
 
 constexpr size_t MAX_CODES = 50;
+constexpr size_t MIN_PIN = 4;
 constexpr size_t MAX_PIN = 12;
 constexpr size_t MAX_NAME = 39;  // bytes, not characters
 

@@ -24,6 +24,9 @@ only what is specific to the terminal. Changes to the protocol start there.
 | `flash_unlatch_ms` | 1000 | 0-30000 |
 | `flash_wrong_ms` | 300 | 0-30000 |
 
+The terminal reports `min_length` 4, so codes of both types may have 4-12 digits; `guest_length` and `resident_min_length` are only
+the lengths suggested for new codes. Without an Enter key (`enter_key` false) all codes must have exactly `guest_length` digits.
+
 Failures are forgotten after a correct code or an hour without failures. Guest failures count for the whole period.
 
 A terminal whose relay type is not chosen yet answers `not_set_up` to `UNLOCK`.

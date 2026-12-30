@@ -135,7 +135,7 @@ void Terminal::key(char key) {
 bool Terminal::counts_as_guest_(const char *pin) const {
   if (this->store_.is_guest_style(pin, this->settings_))
     return true;
-  // Codes created before the guest length was changed are still valid, so guesses at them count as well.
+  // Guest codes may have other lengths than the suggested one, so guesses at those count as well.
   const size_t len = strlen(pin);
   if (strspn(pin, this->caps_.guest_keys.c_str()) != len)
     return false;

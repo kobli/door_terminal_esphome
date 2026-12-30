@@ -369,6 +369,8 @@ void Terminal::capabilities_to_json(JsonObject caps) const {
   caps["guest_keys"] = this->caps_.guest_keys;
   caps["enter_key"] = this->caps_.enter_key;
   caps["max_codes"] = MAX_CODES;
+  if (this->caps_.enter_key)
+    caps["min_length"] = MIN_PIN;  // any length from here on; without Enter only guest_length works
   caps["max_length"] = MAX_PIN;
   caps["max_name_bytes"] = MAX_NAME;
   caps["validity"] = true;

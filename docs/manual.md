@@ -47,14 +47,16 @@ resident codes keep working. *Resume guest codes* on the page ends the pause.
 
 | | Guest | Resident |
 |---|---|---|
-| Digits | 0-9, exactly 5 | 0-9, at least 6 |
+| Digits | 0-9, at least 4, 5 suggested | 0-9, at least 4, 6 suggested |
 | End | Suggested: tomorrow 10:00 | None |
+
+Longer codes are safer, above all for residents: wrong guesses never pause their codes.
 
 You can limit the time and the number of uses. The end is a number of days, counted from the day in *Valid from* or from
 today, and a time. Without days the code has no end. Times are those of the terminal, also when you look from abroad.
 
 **Unlatch** opens the door from the page. **Log** shows who came and what was refused; typed digits are never recorded.
-**Settings** holds the opening time, lengths of codes, lockout and backlight.
+**Settings** holds the opening time, suggested lengths of new codes, lockout and backlight.
 
 **Language:** the page follows the browser. Choose Czech or English at the top; each browser remembers its own choice.
 

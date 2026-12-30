@@ -97,7 +97,7 @@ const TEXTS = {
     valid_from: "Valid from", valid_until: "Valid until", uses: "Remaining uses", guest: "Guest", resident: "Resident",
     now: "now", forever: "no end", unlimited: "unlimited", no_codes: "No codes yet.",
     s_active: "Active", s_expired: "Expired", s_used_up: "Used up", s_future: "Not valid yet", s_disabled: "Disabled",
-    who: "Who is it for?", guest_hint: "Only the digits {keys}, exactly {n}.", resident_hint: "All digits, at least {n}.",
+    who: "Who is it for?", guest_hint: "Only the digits {keys}, {length}.", resident_hint: "All digits, {length}.", len_min: "at least {n}", len_exact: "exactly {n}",
     new_digits: "New digits", from_hint: "Empty = right away", f_days: "Number of days", f_days_hint: "Empty = no end", f_time: "Until",
     f_until: "Valid until {date}", language: "Language", l_auto: "Automatic",
     max_uses: "Number of uses", uses_hint: "Empty = unlimited", ask_delete: "Delete the code of {name}?",
@@ -171,7 +171,7 @@ const TEXTS = {
     valid_from: "Platí od", valid_until: "Platí do", uses: "Zbývá použití", guest: "Host", resident: "Obyvatel",
     now: "ihned", forever: "bez konce", unlimited: "neomezeně", no_codes: "Zatím žádné kódy.",
     s_active: "Aktivní", s_expired: "Vypršel", s_used_up: "Vyčerpaný", s_future: "Ještě neplatí", s_disabled: "Vypnutý",
-    who: "Pro koho je?", guest_hint: "Jen číslice {keys}, přesně {n}.", resident_hint: "Všechny číslice, nejméně {n}.",
+    who: "Pro koho je?", guest_hint: "Jen číslice {keys}, {length}.", resident_hint: "Všechny číslice, {length}.", len_min: "nejméně {n}", len_exact: "přesně {n}",
     new_digits: "Nové číslice", from_hint: "Prázdné = ihned", f_days: "Počet dní", f_days_hint: "Prázdné = bez konce", f_time: "Do",
     f_until: "Platí do {date}", language: "Jazyk", l_auto: "Automaticky",
     max_uses: "Počet použití", uses_hint: "Prázdné = neomezeně", ask_delete: "Smazat kód pro {name}?",
@@ -234,7 +234,7 @@ const TEXTS = {
       unlatch_seconds: "Doba otevření", remote_unlatch: "Otevírání na dálku", lockout_enabled: "Blokování klávesnice",
       lockout_failures: "Blokovat po chybách", lockout_seconds: "Doba blokování", lockout_max_seconds: "Nejdelší blokování",
       guest_limit_enabled: "Limit pro kódy hostů", guest_limit_failures: "Pozastavit kódy hostů po chybách", guest_limit_hours: "Období limitu hostů",
-      guest_length: "Délka kódu hosta", resident_min_length: "Nejkratší kód obyvatele", backlight_on: "Podsvícení zapnout v",
+      guest_length: "Délka nových kódů hostů", resident_min_length: "Délka nových kódů obyvatel", backlight_on: "Podsvícení zapnout v",
       backlight_off: "Podsvícení vypnout v", backlight_brightness: "Jas podsvícení", flash_key_ms: "Bliknutí: klávesa",
       flash_unlatch_ms: "Bliknutí: otevření", flash_wrong_ms: "Bliknutí: chybný kód",
     },
@@ -452,9 +452,9 @@ function pinProblem(pin, type, id) {
   const { capabilities: caps, settings } = state;
   const guest = type === "guest", keys = guest ? caps.guest_keys : caps.keys;
   if (!pin || [...pin].some((c) => !keys.includes(c))) return t("v_keys", { keys: range(keys) });
-  if (guest || !caps.enter_key) {
+  if (!caps.min_length) {  // no Enter key
     if (pin.length !== settings.guest_length) return t("v_exact", { n: settings.guest_length });
-  } else if (pin.length < settings.resident_min_length) return t("v_min", { n: settings.resident_min_length });
+  } else if (pin.length < caps.min_length) return t("v_min", { n: caps.min_length });
   if (pin.length > caps.max_length) return t("v_max", { n: caps.max_length });
   const other = state.codes.find((c) => c.pin_code === pin && c.id !== id);
   return other && t("v_used", { name: other.name || "–" });
@@ -484,6 +484,7 @@ const END_TIME = "10:00";
 
 function codeForm(code) {
   const { capabilities: caps, settings } = state;
+  const length = caps.min_length ? t("len_min", { n: caps.min_length }) : t("len_exact", { n: settings.guest_length });
   const kind = code?.type ?? "guest", today = wall(Date.now() / 1000).slice(0, 10);
   const oldFrom = wall(code?.valid_from), oldUntil = wall(code?.valid_until);
   const pin = h("input", { name: "pin", inputmode: "numeric", autocomplete: "off", maxlength: caps.max_length, "aria-label": t("code"), value: code?.pin_code ?? "" });
@@ -498,8 +499,8 @@ function codeForm(code) {
   const dialog = openDialog(h("h2", {}, t(code ? "edit" : "create")),
     field("name", h("input", { name: "name", required: true, autocomplete: "off", autofocus: true, value: code?.name ?? "" }), t("who")),
     h("fieldset", {}, h("legend", {}, t("type")),
-      radio("type", "guest", "guest", t("guest_hint", { keys: range(caps.guest_keys), n: settings.guest_length }), kind === "guest"),
-      radio("type", "resident", "resident", t("resident_hint", { n: settings.resident_min_length }), kind === "resident")),
+      radio("type", "guest", "guest", t("guest_hint", { keys: range(caps.guest_keys), length }), kind === "guest"),
+      radio("type", "resident", "resident", t("resident_hint", { length }), kind === "resident")),
     h("fieldset", {}, h("legend", {}, t("code")), h("div", { class: "digits" }, pin,
       h("button", { type: "button", onclick: () => { generated = true; pin.value = newPin(type()); update(); } }, t("new_digits"))), problem),
     field("valid_from", from, t("from_hint")),
