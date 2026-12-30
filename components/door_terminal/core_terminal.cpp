@@ -108,6 +108,8 @@ void Terminal::clear_entry_() {
 }
 
 void Terminal::key(char key) {
+  if (!this->latch_enabled_)
+    return;  // accepting a code would use it up without opening the door
   if (this->locked_out())
     return;  // no reaction at all, so it is clear that typing is pointless
   this->flash_(FLASH_KEY_MS);

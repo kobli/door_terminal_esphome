@@ -64,22 +64,22 @@ void Terminal::on_set(const char *payload, size_t len) {
   } else {
     if (!doc["request_id"].isNull())
       result["request_id"] = doc["request_id"];
-    this->handle_set_(doc.as<JsonObjectConst>(), result);
+    this->command(doc.as<JsonObjectConst>(), result, Source::REMOTE);
   }
   this->publish_("/result", reply, false);
 }
 
-void Terminal::handle_set_(JsonObjectConst root, JsonObject result) {
+void Terminal::command(JsonObjectConst root, JsonObject result, Source source) {
   const char *error = "unknown_command";
   if (root["pin_code"].is<JsonObjectConst>()) {
     result["command"] = "pin_code";
-    error = this->set_code_(root["pin_code"], result);
+    error = this->set_code_(root["pin_code"], result, source);
   } else if (root["settings"].is<JsonObjectConst>()) {
     result["command"] = "settings";
-    error = this->set_settings_(root["settings"]);
+    error = this->set_settings_(root["settings"], source);
   } else if (root["state"].is<const char *>()) {
     result["command"] = "state";
-    error = this->set_state_(root["state"]);
+    error = this->set_state_(root["state"], source);
   } else if (root["log_ack"].is<uint32_t>()) {
     result["command"] = "log_ack";
     const uint32_t seq = root["log_ack"];
@@ -98,7 +98,7 @@ void Terminal::handle_set_(JsonObjectConst root, JsonObject result) {
   } else if (root["resume_guests"].is<bool>()) {
     result["command"] = "resume_guests";
     if (root["resume_guests"].as<bool>())
-      this->resume_guests_(Source::REMOTE);
+      this->resume_guests_(source);
     error = nullptr;
   }
   result["ok"] = error == nullptr;
@@ -116,7 +116,7 @@ static bool read_optional(JsonVariantConst value, uint32_t max, uint32_t &out) {
   return true;
 }
 
-const char *Terminal::set_code_(JsonObjectConst in, JsonObject result) {
+const char *Terminal::set_code_(JsonObjectConst in, JsonObject result, Source source) {
   if (!in["user"].is<uint32_t>() || in["user"].as<uint32_t>() == 0)
     return "bad_id";
   Code code{};
@@ -133,7 +133,7 @@ const char *Terminal::set_code_(JsonObjectConst in, JsonObject result) {
     const Code old = *found;
     if (!this->store_.remove(code.id))
       return "storage_error";
-    this->log_event_(Event::CODE_DELETED, Source::REMOTE, &old);
+    this->log_event_(Event::CODE_DELETED, source, &old);
     this->publish_codes_();
     return nullptr;
   }
@@ -180,12 +180,12 @@ const char *Terminal::set_code_(JsonObjectConst in, JsonObject result) {
   }
   if (const char *error = this->store_.put(code, create_only, this->settings_))
     return error;
-  this->log_event_(Event::CODE_SAVED, Source::REMOTE, &code);
+  this->log_event_(Event::CODE_SAVED, source, &code);
   this->publish_codes_();
   return nullptr;
 }
 
-const char *Terminal::set_settings_(JsonObjectConst in) {
+const char *Terminal::set_settings_(JsonObjectConst in, Source source) {
   Settings changed = this->settings_;
   for (JsonPairConst item : in) {
     const size_t id = find_setting(item.key().c_str());
@@ -216,13 +216,13 @@ const char *Terminal::set_settings_(JsonObjectConst in) {
   if (!changed[LOCKOUT_ENABLED])
     this->lockout_until_ = 0;
   if (!changed[GUEST_LIMIT_ENABLED])
-    this->resume_guests_(Source::REMOTE);
+    this->resume_guests_(source);
   this->update_backlight_();
   this->publish_settings_();
   return nullptr;
 }
 
-const char *Terminal::set_state_(const char *state) {
+const char *Terminal::set_state_(const char *state, Source source) {
   if (strcmp(state, "LOCK") == 0) {
     if (this->latch_active())
       this->close_latch_();
@@ -232,10 +232,13 @@ const char *Terminal::set_state_(const char *state) {
     return "bad_value";
   if (!this->settings_[REMOTE_UNLATCH])
     return "remote_unlatch_disabled";
-  if (this->now_ - this->connected_at_ < IGNORE_UNLATCH_AFTER_CONNECT_MS)
+  if (!this->latch_enabled_)
+    return "not_set_up";
+  // Only messages can be old ones that the broker kept
+  if (source == Source::REMOTE && this->now_ - this->connected_at_ < IGNORE_UNLATCH_AFTER_CONNECT_MS)
     return "just_connected";
   this->unlatch_();
-  this->log_event_(Event::REMOTE_UNLATCH, Source::REMOTE, nullptr);
+  this->log_event_(Event::REMOTE_UNLATCH, source, nullptr);
   this->publish_state_();
   return nullptr;
 }
@@ -286,10 +289,7 @@ void Terminal::publish_code_(uint32_t id) {
   this->publish_("", doc, false);  // contains the digits, so never retained
 }
 
-void Terminal::publish_codes_() {
-  JsonDocument doc;
-  doc["max_codes"] = MAX_CODES;
-  JsonArray list = doc["codes"].to<JsonArray>();
+void Terminal::codes_to_json(JsonArray list, bool with_digits) const {
   for (size_t i = 0; i < MAX_CODES; i++) {
     const Code &code = this->store_.entry(i);
     if (code.id == 0)
@@ -307,33 +307,64 @@ void Terminal::publish_codes_() {
       out["max_uses"] = code.max_uses;
       out["uses"] = code.uses;
     }
+    if (with_digits)
+      out["pin_code"] = std::string(code.pin);
   }
+}
+
+void Terminal::publish_codes_() {
+  JsonDocument doc;
+  doc["max_codes"] = MAX_CODES;
+  this->codes_to_json(doc["codes"].to<JsonArray>(), false);  // retained, so never with digits
   this->publish_("/codes", doc, true);
 }
 
-void Terminal::publish_settings_() {
-  JsonDocument doc;
+uint32_t Terminal::free_code_id() const {
+  uint32_t highest = 0;
+  for (size_t i = 0; i < MAX_CODES; i++)
+    highest = std::max(highest, this->store_.entry(i).id);
+  if (highest != UINT32_MAX)
+    return highest + 1;
+  uint32_t id = 1;
+  while (this->store_.find(id) != nullptr)
+    id++;
+  return id;
+}
+
+bool Terminal::clear_codes() {
+  for (size_t i = 0; i < MAX_CODES; i++) {
+    const Code code = this->store_.entry(i);
+    if (code.id == 0)
+      continue;
+    if (!this->store_.remove(code.id))
+      return false;
+    this->log_event_(Event::CODE_DELETED, Source::SYSTEM, &code);
+  }
+  this->publish_codes_();
+  return true;
+}
+
+void Terminal::settings_to_json(JsonObject out) const {
   for (size_t i = 0; i < SETTING_COUNT; i++) {
     const SettingDef &def = setting_def(i);
     const uint32_t value = this->settings_[static_cast<SettingId>(i)];
     if (def.kind == SettingKind::BOOLEAN) {
-      doc[def.key] = value != 0;
+      out[def.key] = value != 0;
     } else if (def.kind == SettingKind::TIME) {
-      doc[def.key] = format_time_of_day(value);
+      out[def.key] = format_time_of_day(value);
     } else {
-      doc[def.key] = value;
+      out[def.key] = value;
     }
   }
+}
+
+void Terminal::publish_settings_() {
+  JsonDocument doc;
+  this->settings_to_json(doc.to<JsonObject>());
   this->publish_("/settings", doc, true);
 }
 
-void Terminal::publish_info_() {
-  JsonDocument doc;
-  doc["protocol"] = PROTOCOL_VERSION;
-  doc["name"] = this->identity_.name;
-  doc["model"] = this->identity_.model;
-  doc["firmware"] = this->identity_.firmware;
-  JsonObject caps = doc["capabilities"].to<JsonObject>();
+void Terminal::capabilities_to_json(JsonObject caps) const {
   caps["keys"] = this->caps_.keys;
   caps["guest_keys"] = this->caps_.guest_keys;
   caps["enter_key"] = this->caps_.enter_key;
@@ -345,15 +376,28 @@ void Terminal::publish_info_() {
   caps["log"] = true;
   caps["unlatch_duration"] = true;
   caps["read_back"] = true;
+}
+
+void Terminal::publish_info_() {
+  JsonDocument doc;
+  doc["protocol"] = PROTOCOL_VERSION;
+  doc["name"] = this->identity_.name;
+  doc["model"] = this->identity_.model;
+  doc["firmware"] = this->identity_.firmware;
+  this->capabilities_to_json(doc["capabilities"].to<JsonObject>());
   this->publish_("/info", doc, true);
+}
+
+void Terminal::status_to_json(JsonObject out) const {
+  out["locked_out"] = this->locked_out();
+  out["guest_paused"] = this->guest_paused();
+  out["clock_valid"] = this->clock_.valid;
+  out["log_ok"] = this->log_ok_;
 }
 
 void Terminal::publish_status_() {
   JsonDocument doc;
-  doc["locked_out"] = this->locked_out();
-  doc["guest_paused"] = this->guest_paused();
-  doc["clock_valid"] = this->clock_.valid;
-  doc["log_ok"] = this->log_ok_;
+  this->status_to_json(doc.to<JsonObject>());
   std::string payload;
   serializeJson(doc, payload);
   if (payload == this->last_status_)

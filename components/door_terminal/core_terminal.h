@@ -50,7 +50,23 @@ class Terminal {
   void on_set(const char *payload, size_t len);
   void on_get(const char *payload, size_t len);
 
+  // One command, as in /set. Fills in the answer.
+  void command(JsonObjectConst in, JsonObject result, Source source);
+
+  // Until the relay type is known the latch must not be driven, so the keypad and unlatching are off.
+  void set_latch_enabled(bool enabled) { this->latch_enabled_ = enabled; }
+  bool clear_codes();
+  size_t code_count() const { return this->store_.count(); }
+  uint32_t free_code_id() const;
+  std::vector<LogRecord> log_before(uint32_t before, size_t max) { return this->log_.read_before(before, max); }
+  uint32_t oldest_log() const { return this->log_.oldest(); }
+  void codes_to_json(JsonArray out, bool with_digits) const;
+  void settings_to_json(JsonObject out) const;
+  void status_to_json(JsonObject out) const;
+  void capabilities_to_json(JsonObject out) const;
+
   const Settings &settings() const { return this->settings_; }
+  uint32_t time() const { return this->clock_.valid ? this->clock_.utc : 0; }
   bool latch_active() const { return this->latch_until_ != 0; }
   bool locked_out() const { return this->lockout_until_ != 0; }
   bool guest_paused() const { return this->guest_paused_until_ != 0; }
@@ -75,10 +91,9 @@ class Terminal {
   void restart_log_();
 
   // protocol
-  void handle_set_(JsonObjectConst root, JsonObject result);
-  const char *set_code_(JsonObjectConst code, JsonObject result);
-  const char *set_settings_(JsonObjectConst settings);
-  const char *set_state_(const char *state);
+  const char *set_code_(JsonObjectConst code, JsonObject result, Source source);
+  const char *set_settings_(JsonObjectConst settings, Source source);
+  const char *set_state_(const char *state, Source source);
   void publish_(const std::string &suffix, const JsonDocument &doc, bool retain);
   void publish_state_(const Code *used = nullptr);
   void publish_code_(uint32_t id);
@@ -100,6 +115,7 @@ class Terminal {
   uint64_t now_{1};
   Clock clock_;
   bool connected_{false};
+  bool latch_enabled_{true};
   uint64_t connected_at_{0};
 
   char entry_[MAX_PIN + 2]{};

@@ -1,3 +1,5 @@
+#include "core_button.h"
+#include "core_web.h"
 #include "fakes.h"
 
 #include <algorithm>
@@ -115,9 +117,10 @@ static void test_accept_and_reject() {
 static void test_code_rules() {
   Rig r;
   r.connect();
-  CHECK(r.add(1, "12345") == "bad_length");  // 5 is not a guest key, so this is a short resident code
-  CHECK(r.add(1, "12345a") == "key_not_available");
+  CHECK(r.add(1, "1234") == "bad_length");  // no guest length, so this is a short resident code
   CHECK(r.add(1, "123456", "\"type\":\"guest\"") == "not_a_guest_code");
+  CHECK(r.add(1, "98760") == "" && r.opens("98760#") && r.set(R"({"pin_code":{"user":1,"user_enabled":false,"pin_code":null}})") == "");
+  CHECK(r.add(1, "12345a") == "key_not_available");
   CHECK(r.add(1, "123456", "\"valid_from\":200,\"valid_until\":100") == "bad_validity");
   CHECK(r.add(1, "123456", "\"mode\":\"create\"") == "");
   CHECK(r.add(1, "654321", "\"mode\":\"create\"") == "id_in_use");
@@ -523,6 +526,330 @@ static void test_discovery() {
   CHECK(r.last("/set").empty());
 }
 
+// ---- Web page
+
+static const char *const SETUP = R"({"name":"front-door","password":"long enough 1","wifi":{"ssid":"Home","password":"wifi-secret"},
+ "timezone":{"name":"Europe/Prague","offset":-3600,"summer":-7200,"start":[1,3,5,0,0,7200],"end":[1,10,5,0,0,10800]},
+ "relay":"low"})";
+
+struct WebRig : Rig, WebHost {
+  Config config;
+  Provisioning provisioning{kv};
+  std::unique_ptr<WebApi> api;
+  WebResponse::Then then{};
+  int status{0};
+
+  WebRig() { restart(); }
+  // What the device does at every start
+  void restart() {
+    config.load(kv);
+    provisioning.begin(config, ms);
+    boot();
+    if (config.clear_codes && t->clear_codes()) {
+      config.clear_codes = false;
+      config.save(kv);
+    }
+    t->set_latch_enabled(config.relay != Relay::UNKNOWN);
+    api = std::make_unique<WebApi>(*this, kv, *t, config, provisioning, provisioning.hotspot());
+  }
+  void describe(JsonObject out) override { out["ip"] = "192.0.2.1"; }
+  JsonDocument call(const std::string &method, const std::string &target, const std::string &body = "") {
+    const WebResponse response = api->handle(method, target, body);
+    JsonDocument doc;
+    CHECK(!deserializeJson(doc, response.body));
+    for (const char *secret : {"long enough 1", "wifi-secret", "broker-secret"})
+      CHECK(response.body.find(secret) == std::string::npos);
+    status = response.status;
+    then = response.then;
+    return doc;
+  }
+  std::string post(const std::string &path, const std::string &body) {
+    JsonDocument doc = call("POST", "/api/" + path, body);
+    return doc["ok"] == true ? "" : doc["error"].as<std::string>();
+  }
+  void setup() {
+    CHECK(post("config", SETUP) == "");
+    CHECK(then == WebResponse::Then::RESTART);
+    restart();
+  }
+};
+
+static void test_web_setup() {
+  WebRig r;
+  CHECK(r.provisioning.hotspot());
+  JsonDocument state = r.call("GET", "/api/state");
+  CHECK(state["setup_only"] == true && state["configured"] == false && state["device"]["ip"] == "192.0.2.1");
+  CHECK(state["codes"].isNull() && state["settings"].isNull());
+  CHECK(r.post("command", R"({"state":"UNLOCK"})") == "setup_only" && r.status == 403);
+  CHECK(r.post("reset", R"({"factory_reset":true})") == "setup_only");
+  r.call("GET", "/api/log");
+  CHECK(r.status == 403);
+  // Everything needed must be there
+  CHECK(r.post("config", R"({"name":"front-door"})") == "password_missing");
+  CHECK(r.post("config", R"({"password":"long enough 1"})") == "bad_ssid");
+  CHECK(r.then == WebResponse::Then::NOTHING && r.kv.data.count("config") == 0);
+  r.setup();
+  CHECK(!r.provisioning.hotspot());
+  CHECK(r.config.name == "front-door" && r.config.relay == Relay::ACTIVE_LOW && r.config.timezone.end.month == 10);
+  state = r.call("GET", "/api/state");
+  CHECK(state["setup_only"] == false && state["config"]["password_set"] == true && state["config"]["relay"] == "low");
+  CHECK(state["settings"]["unlatch_seconds"] == 5 && state["setting_defs"].size() == SETTING_COUNT);
+  r.call("GET", "/api/other");
+  CHECK(r.status == 404);
+  r.call("PUT", "/api/config", "{}");
+  CHECK(r.status == 405);
+  CHECK(r.post("config", "nonsense") == "bad_json");
+  r.kv.broken = true;
+  CHECK(r.post("config", R"({"name":"other"})") == "storage_error" && r.config.name == "front-door");
+}
+
+static void test_web_config_rules() {
+  WebRig r;
+  r.setup();
+  const std::pair<const char *, const char *> bad[] = {
+      {R"({"name":"Front Door"})", "bad_name"}, {R"({"name":"-a"})", "bad_name"}, {R"({"name":""})", "bad_name"},
+      {R"({"name":"a/b"})", "bad_name"}, {R"({"password":"short"})", "bad_password"}, {R"({"password":null})", "bad_password"},
+      {R"({"wifi":{"ssid":"Other"}})", "wifi_password_missing"}, {R"({"wifi":{"ssid":"Other","password":"123"}})", "bad_wifi_password"},
+      {R"({"wifi":{"ssid":""}})", "bad_ssid"}, {R"({"relay":"maybe"})", "bad_relay"},
+      {R"({"timezone":{"name":"X","offset":99999999}})", "bad_timezone"},
+      {R"({"timezone":{"name":"X","offset":0,"summer":0,"start":[1,13,5,0,0,0],"end":[1,10,5,0,0,0]}})", "bad_timezone"},
+      {R"({"mqtt":{"host":""}})", "bad_mqtt_host"}, {R"({"mqtt":{"host":"mqtt://x"}})", "bad_mqtt_host"},
+      {R"({"mqtt":{"host":"x","port":70000}})", "bad_mqtt_port"}, {R"({"mqtt":{"host":"x","tls":true}})", "bad_mqtt_ca"},
+      {R"({"mqtt":{"host":"x","tls":true,"ca":"-----BEGIN CERTIFICATE-----\n-----END CERTIFICATE-----\n-----BEGIN PRIVATE KEY-----"}})", "bad_mqtt_ca"},
+  };
+  for (const auto &[body, error] : bad) {
+    const std::string got = r.post("config", body);
+    if (got != error)
+      printf("  %s: %s\n", body, got.c_str());
+    CHECK(got == error);
+  }
+  CHECK(r.config.name == "front-door" && !r.config.mqtt.enabled());
+  CHECK(r.post("config", R"({"wifi":{"ssid":"Open","password":""}})") == "");
+  // The display name may be anything readable and does not change the technical one
+  CHECK(display_name(r.config, "front-door") == "Front door");
+  CHECK(r.post("config", R"({"display_name":"Hlavní vchod"})") == "" && r.config.name == "front-door");
+  r.restart();
+  CHECK(display_name(r.config, r.config.name) == "Hlavní vchod");
+  CHECK(r.call("GET", "/api/state")["config"]["display_name"] == "Hlavní vchod");
+  CHECK(r.post("config", "{\"display_name\":\"" + std::string(65, 'x') + "\"}") == "bad_display_name");
+  CHECK(r.post("config", R"({"display_name":"a\nb"})") == "bad_display_name");
+  CHECK(r.post("config", R"({"display_name":""})") == "" && display_name(r.config, "front-door") == "Front door");
+
+  // The stored broker password goes only to the broker it was meant for, and never in the clear after TLS
+  const std::string ca = R"("tls":true,"ca":"-----BEGIN CERTIFICATE-----\nx\n-----END CERTIFICATE-----\n")";
+  CHECK(r.post("config", R"({"mqtt":{"host":"broker","username":"door","password":"broker-secret",)" + ca + "}}") == "");
+  CHECK(r.config.mqtt.port == 8883);
+  CHECK(r.post("config", R"({"mqtt":{"host":"evil"}})") == "mqtt_password_missing");
+  CHECK(r.post("config", R"({"mqtt":{"tls":false}})") == "mqtt_password_missing");
+  CHECK(r.post("config", R"({"mqtt":{"username":"door2"}})") == "" && r.config.mqtt.password == "broker-secret");
+}
+
+static void test_mqtt_name() {
+  WebRig r;
+  r.setup();
+  CHECK(device_id(r.config, "front-door") == "front-door");
+  CHECK(r.post("config", R"({"mqtt":{"host":"broker","name":"front door"}})") == "bad_mqtt_name");
+  CHECK(r.post("config", R"({"mqtt":{"host":"broker","name":"a/b"}})") == "bad_mqtt_name");
+  CHECK(r.post("config", R"({"mqtt":{"host":"broker","name":"a#"}})") == "bad_mqtt_name");
+  CHECK(r.post("config", R"({"mqtt":{"host":"broker"}})") == "" && device_id(r.config, r.config.name) == "front-door");
+  // A new name and address leave the device in MQTT alone
+  CHECK(r.post("config", R"({"name":"hlavni-vchod","display_name":"Hlavní vchod"})") == "");
+  r.restart();
+  CHECK(r.config.name == "hlavni-vchod" && device_id(r.config, r.config.name) == "front-door");
+  CHECK(r.post("config", R"({"mqtt":{"name":"Front_Door"}})") == "");
+  r.restart();
+  CHECK(device_id(r.config, r.config.name) == "Front_Door");
+  CHECK(r.call("GET", "/api/state")["config"]["mqtt"]["name"] == "Front_Door");
+  // Settings of the firmware that had only one name
+  const std::string old = R"({"name":"front-door","password":"long enough 1","ssid":"Home","relay":1,"mqtt":{"host":"broker","port":1883}})";
+  r.kv.save("config", old.data(), old.size());
+  r.restart();
+  CHECK(device_id(r.config, r.config.name) == "front-door");
+  CHECK(r.post("config", R"({"name":"other","timezone":{"name":"UTC","offset":0}})") == "");
+  r.restart();
+  CHECK(r.config.name == "other" && device_id(r.config, r.config.name) == "front-door");
+}
+
+static void test_web_codes() {
+  WebRig r;
+  r.setup();
+  CHECK(r.post("command", R"({"pin_code":{"pin_code":"123456","name":"Anna"}})") == "");
+  CHECK(r.post("command", R"({"pin_code":{"pin_code":"123456","name":"Again"}})") == "duplicate_pin");
+  CHECK(r.post("command", R"({"pin_code":{"pin_code":"654321","name":"Ben"}})") == "");
+  JsonDocument state = r.call("GET", "/api/state");
+  CHECK(state["codes_read_only"] == false && state["codes"].size() == 2);
+  CHECK(state["codes"][1]["id"] == 2 && state["codes"][1]["pin_code"] == "654321");
+  CHECK(r.opens("654321#"));
+  CHECK(r.post("command", R"({"pin_code":{"user":1,"user_enabled":false,"pin_code":null}})") == "");
+  CHECK(!r.opens("123456#"));
+  CHECK(r.post("command", R"({"log_ack":1})") == "unknown_command");
+  CHECK(r.post("command", R"({"settings":{"unlatch_seconds":7}})") == "" && r.t->settings()[UNLATCH_SECONDS] == 7);
+
+  // Unlatching works right after MQTT connected: a request of the page is never an old message
+  r.t->on_connect();
+  CHECK(r.set(R"({"state":"UNLOCK"})") == "just_connected");
+  CHECK(r.post("command", R"({"state":"UNLOCK"})") == "" && r.host.latch_on);
+  r.run(31000);
+  CHECK(r.post("command", R"({"settings":{"remote_unlatch":false}})") == "");
+  CHECK(r.post("command", R"({"state":"UNLOCK"})") == "remote_unlatch_disabled" && !r.host.latch_on);
+  JsonDocument log = r.call("GET", "/api/log?limit=4");
+  CHECK(log["records"].size() == 4 && log["more"] == true);
+  CHECK(log["records"][0]["event_type"] == "remote_unlatch" && log["records"][0]["source"] == "web");
+}
+
+static void test_web_one_manager() {
+  WebRig r;
+  r.setup();
+  CHECK(r.post("command", R"({"pin_code":{"pin_code":"123456","name":"Anna"}})") == "");
+  // Turning MQTT on deletes the codes, but only after a confirmation and at the next start
+  const std::string mqtt = R"("mqtt":{"host":"broker","username":"door","password":"broker-secret"})";
+  JsonDocument answer = r.call("POST", "/api/config", "{" + mqtt + "}");
+  CHECK(answer["error"] == "confirm_delete_codes" && answer["codes"] == 1 && !r.config.mqtt.enabled());
+  CHECK(r.post("config", "{" + mqtt + R"(,"delete_codes":true})") == "");
+  CHECK(r.t->code_count() == 1);
+  r.restart();
+  CHECK(r.t->code_count() == 0 && !r.config.clear_codes);
+  // Now the broker manages them; the page only shows them
+  r.t->on_connect();
+  CHECK(r.set(R"({"pin_code":{"user":7,"pin_code":"777777"}})").empty());
+  CHECK(r.post("command", R"({"pin_code":{"pin_code":"888888"}})") == "managed_by_mqtt");
+  CHECK(r.post("command", R"({"pin_code":{"user":7,"user_enabled":false,"pin_code":null}})") == "managed_by_mqtt");
+  CHECK(r.call("GET", "/api/state")["codes_read_only"] == true);
+  // Changing the broker keeps them, and so does turning MQTT off
+  CHECK(r.post("config", R"({"mqtt":{"host":"broker2","password":"broker-secret"}})") == "");
+  r.restart();
+  CHECK(r.t->code_count() == 1);
+  CHECK(r.post("config", R"({"mqtt":null})") == "");
+  r.restart();
+  CHECK(r.t->code_count() == 1 && r.post("command", R"({"pin_code":{"pin_code":"888888"}})") == "");
+  CHECK(r.t->free_code_id() == 9);
+}
+
+static void test_no_relay_no_latch() {
+  Rig r;
+  r.connect();
+  CHECK(r.set(R"({"pin_code":{"user":1,"pin_code":"123456","max_uses":1}})").empty());
+  r.t->set_latch_enabled(false);
+  CHECK(!r.opens("123456#"));
+  r.run(10000);
+  CHECK(r.set(R"({"state":"UNLOCK"})") == "not_set_up" && !r.host.latch_on);
+  r.t->set_latch_enabled(true);
+  CHECK(r.opens("123456#"));  // the refused try did not use it up
+}
+
+static void test_log_pages() {
+  Rig r;
+  r.connect();
+  CHECK(r.set(R"({"settings":{"lockout_enabled":false}})").empty());
+  for (int i = 0; i < 300; i++)
+    r.type("9#");
+  const uint32_t oldest = r.t->oldest_log();
+  CHECK(oldest > 1);
+  uint32_t before = UINT32_MAX, expected = 0, count = 0;
+  while (true) {
+    const auto page = r.t->log_before(before, 50);
+    if (page.empty())
+      break;
+    for (const auto &record : page) {
+      CHECK(expected == 0 || record.seq == expected);
+      expected = record.seq - 1;
+      count++;
+    }
+    before = page.back().seq;
+  }
+  CHECK(expected == oldest - 1 && count >= 128);
+  // A damaged record is skipped, not the end of the list
+  const auto page = r.t->log_before(UINT32_MAX, 5);
+  for (size_t i = 0; i + 64 <= r.flash.mem.size(); i += 64) {
+    if (memcmp(&r.flash.mem[i], &page[2].seq, 4) == 0)
+      r.flash.mem[i + 8] ^= 1;
+  }
+  const auto damaged = r.t->log_before(UINT32_MAX, 5);
+  CHECK(damaged.size() == 5 && damaged[2].seq == page[3].seq && damaged[4].seq == page[4].seq - 1);
+}
+
+static void test_hotspot() {
+  WebRig r;
+  CHECK(!r.provisioning.loop(r.ms + 24 * HOUR, false));  // waits for the setup as long as it takes
+  r.setup();
+  // Wi-Fi that never worked: back to the hotspot, for ten minutes
+  uint64_t start = r.ms;
+  r.provisioning.begin(r.config, start);
+  CHECK(!r.provisioning.loop(start + 89000, false));
+  CHECK(r.provisioning.loop(start + 90000, false));
+  r.provisioning.begin(r.config, start);
+  CHECK(r.provisioning.hotspot() && !r.provisioning.loop(start + 599000, false) && r.provisioning.loop(start + 600000, false));
+  r.provisioning.begin(r.config, start);
+  CHECK(!r.provisioning.hotspot());
+  // Once it worked, losing it never opens the hotspot
+  CHECK(!r.provisioning.loop(start + 1000, true));
+  CHECK(!r.provisioning.loop(start + 24 * HOUR, false));
+  r.provisioning.begin(r.config, start);
+  CHECK(!r.provisioning.loop(start + 24 * HOUR, false));
+  // New Wi-Fi settings start over; other changes do not
+  CHECK(r.post("config", R"({"name":"other"})") == "");
+  r.provisioning.begin(r.config, start);
+  CHECK(!r.provisioning.loop(start + HOUR, false));
+  CHECK(r.post("config", R"({"wifi":{"ssid":"New","password":"wifi-secret"}})") == "");
+  r.provisioning.begin(r.config, start);
+  CHECK(r.provisioning.loop(start + HOUR, false));
+  // With the button: setup only, codes stay
+  r.restart();
+  CHECK(r.provisioning.hotspot() && r.config.configured());
+  CHECK(r.call("GET", "/api/state")["codes"].isNull());
+  CHECK(r.post("reset", "{}") == "bad_value" && r.then == WebResponse::Then::NOTHING);
+  CHECK(r.post("reset", R"({"factory_reset":true})") == "" && r.then == WebResponse::Then::FACTORY_RESET);
+}
+
+static void test_button() {
+  using Action = HoldButton::Action;
+  HoldButton button;
+  uint64_t ms = 0;
+  // Holds for a time, then releases; returns what happened
+  auto hold = [&](uint32_t duration) {
+    Action result = Action::NONE;
+    auto step = [&](uint32_t time, bool pressed) {
+      for (const uint64_t end = ms + time; ms < end; ms += 10) {
+        const Action action = button.update(ms, pressed);
+        if (action != Action::NONE) {
+          CHECK(result == Action::NONE && !pressed);
+          result = action;
+        }
+      }
+    };
+    step(duration, true);
+    step(200, false);
+    return result;
+  };
+  CHECK(hold(20000) == Action::NONE);  // held since the start
+  CHECK(hold(30) == Action::NONE && hold(2900) == Action::NONE);
+  CHECK(hold(3100) == Action::HOTSPOT && hold(9900) == Action::HOTSPOT);
+  CHECK(hold(10100) == Action::FACTORY_RESET);
+  CHECK(hold(100) == Action::NONE && button.pending() == Action::NONE);
+}
+
+static void test_board_led() {
+  using Action = HoldButton::Action;
+  // Number of flashes and lit time within 2 s
+  auto look = [](BoardState state) {
+    int flashes = 0, lit = 0;
+    bool before = board_led(state, 9999);
+    for (uint64_t ms = 10000; ms < 12000; ms++) {
+      const bool now = board_led(state, ms);
+      flashes += now && !before;
+      lit += now;
+      before = now;
+    }
+    return std::make_pair(flashes, lit);
+  };
+  CHECK(look({Action::HOTSPOT, false, true, false}) == std::make_pair(2, 1000));
+  CHECK(look({Action::FACTORY_RESET, false, false, true}) == std::make_pair(10, 1000));
+  CHECK(look({Action::NONE, true, true, false}) == std::make_pair(0, 2000));
+  CHECK(look({Action::NONE, false, true, false}) == std::make_pair(1, 100));
+  CHECK(look({Action::NONE, false, false, false}) == std::make_pair(2, 200));
+  CHECK(look({Action::NONE, false, false, true}) == std::make_pair(0, 0));
+}
+
 int main() {
   const std::pair<const char *, std::function<void()>> tests[] = {
       {"accept and reject", test_accept_and_reject}, {"code rules", test_code_rules}, {"validity", test_validity},
@@ -530,7 +857,10 @@ int main() {
       {"guest limit", test_guest_limit}, {"no enter key", test_no_enter_key}, {"unlatch", test_unlatch},
       {"backlight", test_backlight}, {"log ring", test_log_ring}, {"log power cut", test_log_power_cut},
       {"log delivery", test_log_delivery}, {"no digits leak", test_no_digits_leak}, {"bad input", test_bad_input},
-      {"discovery", test_discovery}};
+      {"discovery", test_discovery}, {"web setup", test_web_setup}, {"web config rules", test_web_config_rules},
+      {"MQTT name", test_mqtt_name}, {"web codes", test_web_codes}, {"one manager", test_web_one_manager}, {"no relay, no latch", test_no_relay_no_latch},
+      {"log pages", test_log_pages}, {"hotspot", test_hotspot}, {"button", test_button},
+      {"board LED", test_board_led}};
   for (const auto &[name, run] : tests) {
     const int before = failures;
     run();

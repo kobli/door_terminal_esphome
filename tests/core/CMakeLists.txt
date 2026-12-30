@@ -15,7 +15,8 @@ FetchContent_MakeAvailable(ArduinoJson)
 
 option(SANITIZE "Build with address and undefined behaviour sanitizers" ON)
 set(CORE ${CMAKE_CURRENT_SOURCE_DIR}/../../components/door_terminal)
-add_library(core STATIC ${CORE}/core_settings.cpp ${CORE}/core_store.cpp ${CORE}/core_terminal.cpp ${CORE}/core_protocol.cpp)
+add_library(core STATIC ${CORE}/core_settings.cpp ${CORE}/core_store.cpp ${CORE}/core_terminal.cpp ${CORE}/core_protocol.cpp
+  ${CORE}/core_config.cpp ${CORE}/core_button.cpp ${CORE}/core_web.cpp)
 target_include_directories(core PUBLIC ${CORE})
 target_link_libraries(core PUBLIC ArduinoJson)
 target_compile_options(core PUBLIC -Wall -Wextra)

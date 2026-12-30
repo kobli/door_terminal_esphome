@@ -1,5 +1,6 @@
 #include "core_store.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 
@@ -31,6 +32,7 @@ const char *source_name(Source source) {
     case Source::SYSTEM: return "system";
     case Source::KEYPAD: return "keypad";
     case Source::REMOTE: return "remote";
+    case Source::WEB: return "web";
   }
   return "unknown";
 }
@@ -271,6 +273,23 @@ std::vector<LogRecord> LogStore::read(uint32_t from, size_t max) {
       if (record_valid(record) && record.seq >= from)
         out.push_back(record);
     }
+  }
+  return out;
+}
+
+std::vector<LogRecord> LogStore::read_before(uint32_t before, size_t max) {
+  std::vector<LogRecord> out;
+  const uint32_t oldest = this->oldest();
+  uint32_t end = std::min(before, this->next_seq_);  // exclusive
+  while (oldest != 0 && end > oldest && out.size() < max) {
+    const uint32_t wanted = static_cast<uint32_t>(max - out.size());
+    const uint32_t from = end - oldest > wanted ? end - wanted : oldest;
+    const auto part = this->read(from, wanted);
+    for (auto it = part.rbegin(); it != part.rend(); ++it) {
+      if (it->seq < end)
+        out.push_back(*it);
+    }
+    end = from;  // damaged records leave gaps, so continue before them
   }
   return out;
 }

@@ -45,6 +45,8 @@ class LogStore {
   bool append(LogRecord &record);
   // Up to max records with seq >= from, oldest first.
   std::vector<LogRecord> read(uint32_t from, size_t max);
+  // Up to max records with seq < before, newest first.
+  std::vector<LogRecord> read_before(uint32_t before, size_t max);
   uint32_t oldest() const;  // 0 = empty
   uint32_t newest() const { return this->next_seq_ - 1; }
 

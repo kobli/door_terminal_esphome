@@ -47,7 +47,7 @@ constexpr uint8_t EVENT_MAX = 15;
 
 const char *event_name(Event event);
 
-enum class Source : uint8_t { SYSTEM = 0, KEYPAD = 1, REMOTE = 2 };
+enum class Source : uint8_t { SYSTEM = 0, KEYPAD = 1, REMOTE = 2, WEB = 3 };
 
 const char *source_name(Source source);
 
@@ -75,7 +75,7 @@ struct Clock {
 // What a device can accept; fixed at build time.
 struct Capabilities {
   std::string keys{"0123456789"};
-  std::string guest_keys{"1234"};
+  std::string guest_keys{"0123456789"};
   bool enter_key{true};
 };
 
