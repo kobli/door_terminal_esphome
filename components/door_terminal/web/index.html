@@ -1,0 +1,859 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Door terminal</title>
+<style>
+:root { color-scheme: light dark; --bg: #f5f5f6; --card: #fff; --text: #212121; --muted: #666; --line: #ddd; --accent: #0277bd;
+  --red: #c62828; --green: #2e7d32; --amber: #b26a00; }
+@media (prefers-color-scheme: dark) { :root { --bg: #111417; --card: #1d2126; --text: #e4e6e8; --muted: #9aa1a8; --line: #363c43;
+  --accent: #4fb3ea; --red: #ff7b72; --green: #66bb6a; --amber: #ffb74d; } }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.45 system-ui, sans-serif; }
+header, main { max-width: 1000px; margin: 0 auto; padding: 12px 16px; }
+header { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; }
+h1 { font-size: 22px; font-weight: 600; margin: 0; }
+h2 { font-size: 18px; font-weight: 600; margin: 0 0 10px; }
+p { margin: 0 0 8px; }
+section, dialog { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
+main { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); padding-top: 0; }
+nav { display: flex; gap: 4px; flex-wrap: wrap; }
+nav button[aria-current=page] { background: var(--accent); color: var(--card); border-color: var(--accent); }
+button { font: inherit; padding: 7px 14px; border-radius: 18px; border: 1px solid var(--line); background: transparent;
+  color: var(--accent); cursor: pointer; }
+button.main { background: var(--accent); border-color: var(--accent); color: var(--card); font-weight: 600; }
+button.danger { color: var(--red); }
+button.main.danger { background: var(--red); border-color: var(--red); color: var(--card); }
+button:disabled { opacity: .5; cursor: default; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+header select.language { width: auto; font-size: 14px; padding: 6px 8px; border-color: var(--line); border-radius: 18px; }
+nav { align-items: center; }
+.row { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+.between { justify-content: space-between; }
+.actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.muted, .hint { color: var(--muted); }
+.hint { font-size: 13px; margin: 3px 0 0; }
+.error { color: var(--red); }
+.warn { color: var(--amber); }
+.good { color: var(--green); }
+.badge { padding: 2px 9px; border-radius: 10px; border: 1px solid currentColor; font-size: 13px; white-space: nowrap; }
+.scroll { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; }
+th { text-align: left; font-weight: 500; color: var(--muted); }
+th, td { padding: 7px 10px 7px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+tr:last-child td { border-bottom: 0; }
+td.pin { font: 16px ui-monospace, monospace; letter-spacing: 1px; }
+td.buttons { text-align: right; white-space: nowrap; padding-right: 0; }
+td button { padding: 3px 10px; margin-left: 4px; }
+tr.refused td { color: var(--red); }
+tr.system td, tr.gone td:not(.buttons) { color: var(--muted); }
+form { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); margin: 0; }
+fieldset { border: 0; margin: 0; padding: 0; min-width: 0; display: grid; gap: 6px; }
+legend, .label { display: block; font-weight: 600; padding: 0; margin-bottom: 4px; }
+input:not([type=radio]):not([type=checkbox]):not([type=file]), select, textarea { width: 100%; font: inherit; font-size: 16px;
+  padding: 8px 10px; border: 1px solid var(--muted); border-radius: 8px; background: transparent; color: inherit; }
+option { background: var(--card); color: var(--text); }
+textarea { font: 12px ui-monospace, monospace; min-height: 90px; }
+input[aria-invalid=true] { border-color: var(--red) !important; }
+.choice { display: flex; gap: 8px; align-items: baseline; }
+.pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 12px; }
+.digits { display: flex; gap: 8px; }
+.digits input { font: 20px ui-monospace, monospace !important; letter-spacing: 3px; }
+dialog { width: min(540px, calc(100vw - 24px)); color: inherit; padding: 20px; }
+dialog::backdrop { background: #0008; }
+progress { width: 100%; }
+[hidden] { display: none !important; }
+@media (max-width: 640px) {
+  .codes thead { display: none; }
+  .codes, .codes tbody { display: block; }
+  .codes tr { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .codes td { border: 0; padding: 0; }
+  .codes td[data-label]::before { content: attr(data-label); display: block; font: 12px system-ui, sans-serif; color: var(--muted);
+    letter-spacing: 0; }
+  .codes td.buttons { grid-column: 1 / -1; }
+}
+</style>
+</head>
+<body>
+<header id="head"></header>
+<main id="page"></main>
+<script>
+"use strict";
+// Texts from people and devices are always set as text, never as HTML.
+const ZONES = /*TIMEZONES*/{ rules: [{ offset: 0 }], zones: { UTC: 0 } }/*END*/;
+
+const TEXTS = {
+  en: {
+    codes: "Codes", log: "Log", settings: "Settings", system: "System", loading: "Loading…", close: "Close", cancel: "Cancel",
+    save: "Save", saved: "Saved.", open: "Unlatch", opened: "Unlatched", closed: "Locked", ask_open: "Unlatch the door now?",
+    login: "Please log in as “admin” with the password of this page.", retry: "Try again",
+    no_answer: "The terminal does not answer. Trying again…",
+    p_locked_out: "Keypad locked out after wrong codes", p_guest_paused: "Guest codes paused after wrong codes",
+    p_clock: "The time is not known yet. Codes with a time limit are refused.", p_log: "The access log cannot be written.",
+    resume: "Resume guest codes", mqtt_on: "MQTT connected", mqtt_off: "MQTT not connected",
+    read_only: "Codes are managed by Home Assistant. Turn MQTT off to manage them here.",
+    create: "Create a code", edit: "Edit", remove: "Delete", name: "Name", code: "Code", type: "Type", state: "State",
+    valid_from: "Valid from", valid_until: "Valid until", uses: "Remaining uses", guest: "Guest", resident: "Resident",
+    now: "now", forever: "no end", unlimited: "unlimited", no_codes: "No codes yet.",
+    s_active: "Active", s_expired: "Expired", s_used_up: "Used up", s_future: "Not valid yet", s_disabled: "Disabled",
+    who: "Who is it for?", guest_hint: "Only the digits {keys}, exactly {n}.", resident_hint: "All digits, at least {n}.",
+    new_digits: "New digits", from_hint: "Empty = right away", f_days: "Number of days", f_days_hint: "Empty = no end", f_time: "Until",
+    f_until: "Valid until {date}", language: "Language", l_auto: "Automatic",
+    max_uses: "Number of uses", uses_hint: "Empty = unlimited", ask_delete: "Delete the code of {name}?",
+    past: "This end is in the past.", no_end: "Guest codes should have an end.", same_time: "Times are the terminal's: {zone}.",
+    v_keys: "Only the digits {keys} are possible.", v_exact: "Must have exactly {n} digits.", v_min: "Needs at least {n} digits.",
+    v_max: "At most {n} digits.", v_used: "Already used for {name}.",
+    time: "Time", event: "Event", unknown_time: "unknown", no_log: "No records yet.", older: "Show older",
+    g_door: "Door", g_lockout: "Protection against guessing", g_codes: "Codes", g_light: "Keypad backlight",
+    setup: "Set up the terminal", setup_hint: "Then the terminal restarts and connects to your Wi-Fi.",
+    setup_again: "Setup hotspot. Codes and settings stay as they are.",
+    network: "Network and MQTT", network_hint: "Saving restarts the terminal.",
+    f_label: "Name of the terminal", f_label_hint: "For example Front door.", f_address: "Address of this page: {url}",
+    f_mqtt_name: "Name in MQTT", f_mqtt_name_hint: "Topic: {topic}. With another name the terminal appears in Home Assistant as a new device.",
+    f_password: "Password for this page", f_password_hint: "At least 10 characters, without accents. Also opens the setup hotspot later. If you lose it, only a factory reset helps.",
+    f_unchanged: "unchanged", f_show: "Show passwords", f_ssid: "Wi-Fi name", f_wifi_password: "Wi-Fi password", f_zone: "Time zone",
+    f_relay: "Relay", f_high: "Switches on HIGH", f_low: "Switches on LOW",
+    f_relay_hint: "See the description of your relay module. Test with an LED before you connect a latch: with the wrong choice the door stays open.",
+    f_mqtt: "Use Home Assistant (MQTT)", f_mqtt_hint: "Then codes are managed there and no longer on this page. All codes on the terminal are deleted once.",
+    f_host: "Address of the broker", f_port: "Port", f_user: "User name", f_mqtt_password: "Password", f_tls: "Encrypted (TLS)",
+    f_ca: "CA certificate (PEM)", f_plain: "Without TLS, everybody in the network can read the codes.",
+    save_restart: "Save and restart", ask_codes: "Turning on MQTT deletes all {n} codes on this terminal. No code opens the door until Home Assistant has sent its own.",
+    delete_codes: "Delete codes and restart",
+    restarting: "The terminal restarts…", restart_next: "Connect to the Wi-Fi “{ssid}” again and open this address after about a minute:",
+    restart_cert: "The browser warns about the certificate because the terminal made it itself. Accept it, then log in as “admin” with your new password.",
+    restart_fail: "If the page does not appear, the hotspot opens again after about two minutes and you can correct the Wi-Fi.",
+    install: "Installation", i_function: "Function", i_pin: "GPIO", i_label: "Board label",
+    i_row: "Keypad row {n} ({keys})", i_column: "Keypad column {n} ({keys})", i_latch: "Latch relay", i_backlight: "Keypad backlight",
+    i_resistors: "Connect a 10 kΩ resistor from the backlight pin to GND, and one from the latch pin to GND. For a relay that switches on LOW, connect the latch resistor to 3.3 V instead. They keep both off while the terminal starts.",
+    i_led: "Test with an LED and a 330 Ω resistor before you connect a relay or a latch.",
+    i_button: "BOOT button: hold it for 3 s (the LED on the board blinks slowly) and release it to open the setup hotspot. Hold it for 10 s (blinks fast) and release it to delete everything.",
+    i_board_led: "LED on the board otherwise: one flash every 2 s = setup hotspot open, two flashes = no Wi-Fi, steady = restarting, dark = all is well.",
+    device: "Terminal", d_ip: "Address", d_signal: "Wi-Fi signal", d_uptime: "Running for", d_firmware: "Firmware", days: "d", hours: "h", minutes: "min",
+    firmware: "Update the firmware", fw_hint: "Choose the file door-terminal.ota.bin. Codes and settings stay.", fw_start: "Update",
+    fw_done: "Installed. The terminal restarts…", fw_big: "This file is too large or empty.",
+    reset: "Factory reset", reset_hint: "Deletes all codes, the log, settings, passwords and the Wi-Fi. The setup hotspot opens afterwards.",
+    ask_reset: "Delete everything on this terminal? This cannot be undone.", do_reset: "Delete everything",
+    reset_done: "Everything is deleted. Connect to the setup hotspot to start again.",
+    failed: "That did not work: {error}",
+    errors: {
+      duplicate_pin: "These digits are already used.", full: "There is no space for another code.", bad_length: "Wrong number of digits.",
+      not_a_guest_code: "Not a valid guest code.", bad_validity: "The end must be after the start.", name_too_long: "The name is too long.",
+      storage_error: "It could not be stored.", remote_unlatch_disabled: "“Remote unlatch” is turned off in the settings.",
+      bad_value: "One of the values is not possible.", managed_by_mqtt: "Codes are managed by Home Assistant.",
+      bad_display_name: "The name is too long.", bad_name: "No address can be made from this name.",
+      bad_mqtt_name: "The name in MQTT may contain only letters without accents, digits, hyphens and underscores, at most 32.", bad_password: "The page password needs 10 to 63 characters without accents.",
+      password_missing: "Choose a password for this page.", bad_ssid: "Enter the name of your Wi-Fi.",
+      wifi_password_missing: "Enter the password of the new Wi-Fi.", bad_wifi_password: "A Wi-Fi password has 8 to 63 characters.",
+      bad_relay: "Choose the type of the relay.", bad_timezone: "Choose the time zone.", bad_mqtt_host: "The address of the broker is not valid.",
+      bad_mqtt_port: "The port is not valid.", bad_mqtt_login: "The MQTT login is not valid.", bad_mqtt_ca: "Paste the CA certificate, not a private key.",
+      mqtt_password_missing: "Enter the MQTT password again, because the connection changed.", bad_firmware: "This is not a firmware for this terminal. Nothing was changed.",
+      busy: "The terminal is busy. Try again.", not_set_up: "The terminal is not set up yet.",
+    },
+    events: {
+      boot: "Started", accepted: "Opened with a code", invalid: "Wrong code", expired: "Expired code", not_yet_valid: "Code not valid yet",
+      disabled: "Disabled code", used_up: "Used-up code", clock_unknown: "Refused, time unknown", guest_blocked: "Refused, guest codes paused",
+      lockout: "Keypad locked out", guest_paused: "Guest codes paused", guest_resumed: "Guest codes resumed", remote_unlatch: "Unlatched remotely",
+      code_saved: "Code saved", code_deleted: "Code deleted",
+    },
+    defs: {},
+  },
+  cs: {
+    codes: "Kódy", log: "Záznamy", settings: "Nastavení", system: "Systém", loading: "Načítání…", close: "Zavřít", cancel: "Zrušit",
+    save: "Uložit", saved: "Uloženo.", open: "Otevřít", opened: "Otevřeno", closed: "Zamčeno", ask_open: "Otevřít teď dveře?",
+    login: "Přihlaste se jako „admin“ heslem této stránky.", retry: "Zkusit znovu",
+    no_answer: "Terminál neodpovídá. Zkouším to znovu…",
+    p_locked_out: "Klávesnice je po chybných kódech zablokovaná", p_guest_paused: "Kódy hostů jsou po chybných kódech pozastavené",
+    p_clock: "Čas zatím není známý. Časově omezené kódy jsou odmítány.", p_log: "Nelze zapisovat záznamy o přístupu.",
+    resume: "Obnovit kódy hostů", mqtt_on: "MQTT připojeno", mqtt_off: "MQTT nepřipojeno",
+    read_only: "Kódy spravuje Home Assistant. Chcete-li je spravovat zde, vypněte MQTT.",
+    create: "Vytvořit kód", edit: "Upravit", remove: "Smazat", name: "Jméno", code: "Kód", type: "Typ", state: "Stav",
+    valid_from: "Platí od", valid_until: "Platí do", uses: "Zbývá použití", guest: "Host", resident: "Obyvatel",
+    now: "ihned", forever: "bez konce", unlimited: "neomezeně", no_codes: "Zatím žádné kódy.",
+    s_active: "Aktivní", s_expired: "Vypršel", s_used_up: "Vyčerpaný", s_future: "Ještě neplatí", s_disabled: "Vypnutý",
+    who: "Pro koho je?", guest_hint: "Jen číslice {keys}, přesně {n}.", resident_hint: "Všechny číslice, nejméně {n}.",
+    new_digits: "Nové číslice", from_hint: "Prázdné = ihned", f_days: "Počet dní", f_days_hint: "Prázdné = bez konce", f_time: "Do",
+    f_until: "Platí do {date}", language: "Jazyk", l_auto: "Automaticky",
+    max_uses: "Počet použití", uses_hint: "Prázdné = neomezeně", ask_delete: "Smazat kód pro {name}?",
+    past: "Tento konec je v minulosti.", no_end: "Kódy hostů by měly mít konec.", same_time: "Časy platí v pásmu terminálu: {zone}.",
+    v_keys: "Jsou možné jen číslice {keys}.", v_exact: "Musí mít přesně {n} číslic.", v_min: "Musí mít nejméně {n} číslic.",
+    v_max: "Nejvýše {n} číslic.", v_used: "Už používá {name}.",
+    time: "Čas", event: "Událost", unknown_time: "neznámý", no_log: "Zatím žádné záznamy.", older: "Zobrazit starší",
+    g_door: "Dveře", g_lockout: "Ochrana proti hádání", g_codes: "Kódy", g_light: "Podsvícení klávesnice",
+    setup: "Nastavení terminálu", setup_hint: "Terminál se pak restartuje a připojí se k vaší Wi-Fi.",
+    setup_again: "Nastavovací hotspot. Kódy a nastavení zůstávají.",
+    network: "Síť a MQTT", network_hint: "Uložením se terminál restartuje.",
+    f_label: "Název terminálu", f_label_hint: "Například Hlavní vchod.", f_address: "Adresa této stránky: {url}",
+    f_mqtt_name: "Název v MQTT", f_mqtt_name_hint: "Téma: {topic}. S jiným názvem se terminál v Home Assistantu objeví jako nové zařízení.",
+    f_password: "Heslo této stránky", f_password_hint: "Nejméně 10 znaků bez diakritiky. Později otevírá i nastavovací hotspot. Při ztrátě pomůže jen tovární nastavení.",
+    f_unchanged: "beze změny", f_show: "Zobrazit hesla", f_ssid: "Název Wi-Fi", f_wifi_password: "Heslo Wi-Fi", f_zone: "Časové pásmo",
+    f_relay: "Relé", f_high: "Spíná při HIGH", f_low: "Spíná při LOW",
+    f_relay_hint: "Viz popis vašeho modulu s relé. Než připojíte zámek, vyzkoušejte to s LED: při špatné volbě zůstanou dveře otevřené.",
+    f_mqtt: "Používat Home Assistant (MQTT)", f_mqtt_hint: "Kódy se pak spravují tam, a ne na této stránce. Všechny kódy v terminálu se jednorázově smažou.",
+    f_host: "Adresa brokeru", f_port: "Port", f_user: "Uživatelské jméno", f_mqtt_password: "Heslo", f_tls: "Šifrovaně (TLS)",
+    f_ca: "Certifikát CA (PEM)", f_plain: "Bez TLS může kódy přečíst kdokoli v síti.",
+    save_restart: "Uložit a restartovat", ask_codes: "Zapnutí MQTT smaže všechny kódy v tomto terminálu ({n}). Dokud Home Assistant nepošle své, žádný kód dveře neotevře.",
+    delete_codes: "Smazat kódy a restartovat",
+    restarting: "Terminál se restartuje…", restart_next: "Připojte se zpět k Wi-Fi „{ssid}“ a asi po minutě otevřete tuto adresu:",
+    restart_cert: "Prohlížeč varuje před certifikátem, protože si ho terminál vytvořil sám. Přijměte ho a přihlaste se jako „admin“ svým novým heslem.",
+    restart_fail: "Pokud se stránka neobjeví, asi po dvou minutách se znovu otevře hotspot a Wi-Fi můžete opravit.",
+    install: "Instalace", i_function: "Funkce", i_pin: "GPIO", i_label: "Popis na desce",
+    i_row: "Řádek klávesnice {n} ({keys})", i_column: "Sloupec klávesnice {n} ({keys})", i_latch: "Relé zámku", i_backlight: "Podsvícení klávesnice",
+    i_resistors: "Připojte rezistor 10 kΩ mezi pin podsvícení a GND a další mezi pin zámku a GND. U relé, které spíná při LOW, připojte rezistor zámku místo toho na 3,3 V. Při startu terminálu drží obojí vypnuté.",
+    i_led: "Než připojíte relé nebo zámek, vyzkoušejte to s LED a rezistorem 330 Ω.",
+    i_button: "Tlačítko BOOT: po 3 s držení (LED na desce bliká pomalu) a uvolnění se otevře nastavovací hotspot. Po 10 s (bliká rychle) a uvolnění se vše smaže.",
+    i_board_led: "Jinak LED na desce: jedno bliknutí každé 2 s = otevřený nastavovací hotspot, dvě bliknutí = není Wi-Fi, svítí = restart, nesvítí = vše v pořádku.",
+    device: "Terminál", d_ip: "Adresa", d_signal: "Signál Wi-Fi", d_uptime: "Běží", d_firmware: "Firmware", days: "d", hours: "h", minutes: "min",
+    firmware: "Aktualizace firmwaru", fw_hint: "Vyberte soubor door-terminal.ota.bin. Kódy a nastavení zůstanou.", fw_start: "Aktualizovat",
+    fw_done: "Nainstalováno. Terminál se restartuje…", fw_big: "Tento soubor je příliš velký nebo prázdný.",
+    reset: "Tovární nastavení", reset_hint: "Smaže všechny kódy, záznamy, nastavení, hesla a Wi-Fi. Potom se otevře nastavovací hotspot.",
+    ask_reset: "Smazat v tomto terminálu všechno? Nelze to vrátit.", do_reset: "Smazat vše",
+    reset_done: "Vše je smazáno. Začněte znovu připojením k nastavovacímu hotspotu.",
+    failed: "Nepodařilo se: {error}",
+    errors: {
+      duplicate_pin: "Tyto číslice se už používají.", full: "Pro další kód není místo.", bad_length: "Nesprávný počet číslic.",
+      not_a_guest_code: "Neplatný kód pro hosta.", bad_validity: "Konec musí být po začátku.", name_too_long: "Jméno je příliš dlouhé.",
+      storage_error: "Nepodařilo se to uložit.", remote_unlatch_disabled: "„Otevírání na dálku“ je v nastavení vypnuté.",
+      bad_value: "Některá hodnota není možná.", managed_by_mqtt: "Kódy spravuje Home Assistant.",
+      bad_display_name: "Název je příliš dlouhý.", bad_name: "Z tohoto názvu nelze vytvořit adresu.",
+      bad_mqtt_name: "Název v MQTT smí obsahovat jen písmena bez diakritiky, číslice, pomlčky a podtržítka, nejvýše 32.", bad_password: "Heslo stránky musí mít 10 až 63 znaků bez diakritiky.",
+      password_missing: "Zvolte heslo této stránky.", bad_ssid: "Zadejte název vaší Wi-Fi.",
+      wifi_password_missing: "Zadejte heslo nové Wi-Fi.", bad_wifi_password: "Heslo Wi-Fi má 8 až 63 znaků.",
+      bad_relay: "Zvolte typ relé.", bad_timezone: "Zvolte časové pásmo.", bad_mqtt_host: "Adresa brokeru není platná.",
+      bad_mqtt_port: "Port není platný.", bad_mqtt_login: "Přihlášení k MQTT není platné.", bad_mqtt_ca: "Vložte certifikát CA, ne soukromý klíč.",
+      mqtt_password_missing: "Zadejte znovu heslo MQTT, protože se připojení změnilo.", bad_firmware: "Toto není firmware pro tento terminál. Nic se nezměnilo.",
+      busy: "Terminál je zaneprázdněný. Zkuste to znovu.", not_set_up: "Terminál ještě není nastavený.",
+    },
+    events: {
+      boot: "Spuštěno", accepted: "Otevřeno kódem", invalid: "Chybný kód", expired: "Vypršelý kód", not_yet_valid: "Kód ještě neplatí",
+      disabled: "Vypnutý kód", used_up: "Vyčerpaný kód", clock_unknown: "Odmítnuto, neznámý čas", guest_blocked: "Odmítnuto, kódy hostů pozastaveny",
+      lockout: "Klávesnice zablokována", guest_paused: "Kódy hostů pozastaveny", guest_resumed: "Kódy hostů obnoveny", remote_unlatch: "Otevřeno na dálku",
+      code_saved: "Kód uložen", code_deleted: "Kód smazán",
+    },
+    defs: {
+      unlatch_seconds: "Doba otevření", remote_unlatch: "Otevírání na dálku", lockout_enabled: "Blokování klávesnice",
+      lockout_failures: "Blokovat po chybách", lockout_seconds: "Doba blokování", lockout_max_seconds: "Nejdelší blokování",
+      guest_limit_enabled: "Limit pro kódy hostů", guest_limit_failures: "Pozastavit kódy hostů po chybách", guest_limit_hours: "Období limitu hostů",
+      guest_length: "Délka kódu hosta", resident_min_length: "Nejkratší kód obyvatele", backlight_on: "Podsvícení zapnout v",
+      backlight_off: "Podsvícení vypnout v", backlight_brightness: "Jas podsvícení", flash_key_ms: "Bliknutí: klávesa",
+      flash_unlatch_ms: "Bliknutí: otevření", flash_wrong_ms: "Bliknutí: chybný kód",
+    },
+  },
+};
+// Each browser remembers its own choice. Without one, the language of the browser counts.
+let chosen = "";
+try { chosen = localStorage.getItem("language") ?? ""; } catch { /* storage is blocked */ }
+if (!(chosen in TEXTS)) chosen = "";
+let LANG, LOCALE;
+function setLanguage() {
+  LANG = chosen || ((navigator.language || "en").toLowerCase().startsWith("cs") ? "cs" : "en");
+  // The browser's own variant of the language, e.g. British dates
+  LOCALE = navigator.language?.toLowerCase().startsWith(LANG) ? navigator.language : LANG;
+  document.documentElement.lang = LANG;
+}
+setLanguage();
+const fill = (text, values) => Object.entries(values).reduce((all, [k, v]) => all.replace(`{${k}}`, () => v), text);
+const t = (key, values = {}) => fill(TEXTS[LANG][key] ?? key, values);
+const errorText = (key) => TEXTS[LANG].errors[key] ?? t("failed", { error: key });
+
+const REFUSED = new Set(["invalid", "expired", "not_yet_valid", "disabled", "used_up", "clock_unknown", "guest_blocked", "lockout", "guest_paused"]);
+const OPENED = new Set(["accepted", "remote_unlatch"]);
+const GROUPS = {
+  g_door: ["unlatch_seconds", "remote_unlatch"], g_codes: ["guest_length", "resident_min_length"],
+  g_lockout: ["lockout_enabled", "lockout_failures", "lockout_seconds", "lockout_max_seconds", "guest_limit_enabled",
+    "guest_limit_failures", "guest_limit_hours"],
+  g_light: ["backlight_on", "backlight_off", "backlight_brightness", "flash_key_ms", "flash_unlatch_ms", "flash_wrong_ms"],
+};
+const $ = (id) => document.getElementById(id);
+let state, tab = "codes", records = [], more = false, leaving = false, timer;
+
+/** Creates an element. Strings become text nodes, so nothing is ever parsed as HTML. */
+function h(tag, attributes = {}, ...children) {
+  const element = document.createElement(tag);
+  for (const [key, value] of Object.entries(attributes)) {
+    if (key.startsWith("on")) element.addEventListener(key.slice(2), value);
+    else if (value === true) element.setAttribute(key, "");
+    else if (value !== false && value != null) element.setAttribute(key, value);
+  }
+  element.append(...children.flat().filter((c) => c != null && c !== false));
+  return element;
+}
+
+// ---- Requests
+
+async function api(path, body) {
+  const options = body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
+  const response = await fetch(`/api/${path}`, { cache: "no-store", signal: AbortSignal.timeout(20000), ...options });
+  if (response.status === 401) throw new Error("login");
+  const data = await response.json();
+  if (response.status === 503) throw new Error("busy");
+  return data;
+}
+
+/** Runs a command; returns undefined on success, otherwise a text. */
+async function run(path, body) {
+  try {
+    const result = await api(path, body);
+    return result.ok ? undefined : errorText(result.error);
+  } catch (error) {
+    return error.message === "login" ? t("login") : error.message === "busy" ? errorText("busy") : t("no_answer");
+  }
+}
+
+async function refresh(draw = true) {
+  clearTimeout(timer);
+  try {
+    state = await api("state");
+    if (!state.setup_only) await loadLog();
+    if (draw) render();
+    timer = setTimeout(tick, 10000);
+  } catch (error) {
+    if (error.message === "login") {
+      $("page").replaceChildren(h("section", {}, h("p", {}, t("login")), h("button", { class: "main", onclick: () => refresh() }, t("retry"))));
+      return;
+    }
+    if (!state) $("page").replaceChildren(h("section", { class: "muted" }, t("no_answer")));
+    timer = setTimeout(tick, 5000);
+  }
+}
+
+/** Never redraws a form somebody may be filling in. */
+function tick() {
+  if (leaving) return;
+  if (state?.setup_only) return;
+  refresh(!state || ((tab === "codes" || tab === "log") && !document.querySelector("dialog[open]"))).then(() => state && !state.setup_only && !leaving && renderHead());
+}
+
+async function loadLog() {
+  const page = await api("log");
+  // Older pages that were opened stay
+  const oldest = page.records.at(-1)?.seq ?? 0;
+  const older = records.length > 50 ? records.filter((r) => r.seq < oldest) : [];
+  more = older.length ? more : page.more;
+  records = [...page.records, ...older];
+}
+
+// ---- Times are those of the terminal, also when you look from abroad
+
+const zone = () => state.config.timezone || "UTC";
+const date = (seconds, options) => new Intl.DateTimeFormat(LOCALE, { timeZone: zone(), ...options }).format(new Date(seconds * 1000));
+const day = (seconds) => date(seconds, { dateStyle: "medium", timeStyle: "short" });
+
+/** For <input type="datetime-local">: 2030-07-01T12:00 */
+function wall(seconds) {
+  if (!seconds) return "";
+  const parts = new Intl.DateTimeFormat("en-GB", { timeZone: zone(), hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit" }).formatToParts(new Date(seconds * 1000));
+  const p = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+  return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`;
+}
+
+/** "2030-06-30" + 1 = "2030-07-01". Calendar days, so a change to summer time does not matter. */
+function addDays(from, count) {
+  const at = new Date(`${from}T00:00Z`);
+  at.setUTCDate(at.getUTCDate() + count);
+  return Number.isNaN(at.getTime()) ? "" : at.toISOString().slice(0, 10);
+}
+
+const daysBetween = (from, to) => Math.round((Date.parse(`${to}T00:00Z`) - Date.parse(`${from}T00:00Z`)) / 86400000);
+
+function epoch(text) {
+  if (!text) return 0;
+  const wanted = Date.parse(`${text}Z`) / 1000;
+  let guess = wanted;
+  for (let i = 0; i < 3; i++) guess += wanted - Date.parse(`${wall(guess)}Z`) / 1000;
+  return guess;
+}
+
+// ---- Dialogs
+
+function openDialog(...content) {
+  const dialog = h("dialog", { onclose: () => dialog.remove() }, h("form", { method: "dialog" }, content));
+  document.body.append(dialog);
+  dialog.showModal();
+  return dialog;
+}
+
+const closeButton = () => h("button", { type: "button", onclick: (e) => e.currentTarget.closest("dialog").close() }, t("cancel"));
+
+function confirmDialog(text, action, danger, work) {
+  const message = h("p", { class: "error", role: "alert", hidden: true });
+  const button = h("button", { class: danger ? "main danger" : "main" }, action);
+  const dialog = openDialog(h("p", {}, text), message, h("div", { class: "actions" }, closeButton(), button));
+  dialog.querySelector("form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    button.disabled = true;
+    const error = await work();
+    button.disabled = false;
+    message.hidden = !error;
+    message.textContent = error ?? "";
+    if (!error) dialog.close();
+  });
+}
+
+// ---- Codes
+
+function codeState(code) {
+  const now = state.status.time || Date.now() / 1000;
+  if (!code.enabled) return "disabled";
+  if (code.valid_until && code.valid_until <= now) return "expired";
+  if (code.max_uses && code.uses >= code.max_uses) return "used_up";
+  if (code.valid_from > now) return "future";
+  return "active";
+}
+
+function codesSection() {
+  const fixed = state.codes_read_only;
+  const columns = ["name", "code", "type", "state", "valid_from", "valid_until", "uses"];
+  // Longest valid first
+  const codes = [...state.codes].sort((a, b) => (b.valid_until || Infinity) - (a.valid_until || Infinity) || a.name.localeCompare(b.name));
+  const cell = (label, content, cls) => h("td", { "data-label": t(label), class: cls }, content);
+  return h("section", { id: "codes" },
+    h("div", { class: "row between" }, h("h2", {}, t("codes")),
+      !fixed && h("button", { class: "main create", onclick: () => codeForm() }, t("create"))),
+    fixed && h("p", { class: "muted" }, t("read_only")),
+    codes.length === 0 ? h("p", { class: "muted" }, t("no_codes")) : h("div", { class: "scroll" }, h("table", { class: "codes" },
+      h("thead", {}, h("tr", {}, columns.map((c) => h("th", {}, t(c))), h("th"))),
+      h("tbody", {}, codes.map((code) => {
+        const now = codeState(code);
+        return h("tr", { class: ["expired", "used_up", "disabled"].includes(now) && "gone" },
+          cell("name", code.name || "–"), cell("code", code.pin_code, "pin"), cell("type", t(code.type)),
+          cell("state", h("span", { class: `badge ${now === "active" ? "good" : "muted"}` }, t(`s_${now}`))),
+          cell("valid_from", code.valid_from ? day(code.valid_from) : t("now")),
+          cell("valid_until", code.valid_until ? day(code.valid_until) : t("forever")),
+          cell("uses", code.max_uses ? `${Math.max(0, code.max_uses - code.uses)} / ${code.max_uses}` : t("unlimited")),
+          h("td", { class: "buttons" }, !fixed && [
+            h("button", { class: "edit", onclick: () => codeForm(code) }, t("edit")),
+            h("button", { class: "danger delete", onclick: () => confirmDialog(t("ask_delete", { name: code.name || code.pin_code }), t("remove"), true,
+              () => command({ pin_code: { user: code.id, user_enabled: false, pin_code: null } })) }, t("remove"))]));
+      })))));
+}
+
+async function command(body) {
+  const error = await run("command", body);
+  if (!error) await refresh();
+  return error;
+}
+
+function randomDigits(keys, length) {
+  const limit = 256 - (256 % keys.length); // bytes above it would make some digits more likely
+  let digits = "";
+  while (digits.length < length) {
+    const [byte] = crypto.getRandomValues(new Uint8Array(1));
+    if (byte < limit) digits += keys[byte % keys.length];
+  }
+  return digits;
+}
+
+/** "123456789" becomes "1–9" */
+const range = (keys) => (keys.length > 2 && "0123456789".includes(keys) ? `${keys[0]}–${keys.at(-1)}` : [...keys].join(", "));
+
+function pinProblem(pin, type, id) {
+  const { capabilities: caps, settings } = state;
+  const guest = type === "guest", keys = guest ? caps.guest_keys : caps.keys;
+  if (!pin || [...pin].some((c) => !keys.includes(c))) return t("v_keys", { keys: range(keys) });
+  if (guest || !caps.enter_key) {
+    if (pin.length !== settings.guest_length) return t("v_exact", { n: settings.guest_length });
+  } else if (pin.length < settings.resident_min_length) return t("v_min", { n: settings.resident_min_length });
+  if (pin.length > caps.max_length) return t("v_max", { n: caps.max_length });
+  const other = state.codes.find((c) => c.pin_code === pin && c.id !== id);
+  return other && t("v_used", { name: other.name || "–" });
+}
+
+function newPin(type) {
+  const { capabilities: caps, settings } = state;
+  const short = type === "guest" || !caps.enter_key;
+  for (let i = 0; i < 1000; i++) {
+    const pin = randomDigits(type === "guest" ? caps.guest_keys : caps.keys, short ? settings.guest_length : settings.resident_min_length);
+    if (!pinProblem(pin, type)) return pin;
+  }
+  return "";
+}
+
+function field(label, input, hint) {
+  return h("label", {}, h("span", { class: "label" }, t(label)), input, hint && h("div", { class: "hint" }, hint));
+}
+
+function radio(name, value, label, hint, checked) {
+  return h("label", { class: "choice" }, h("input", { type: "radio", name, value, checked }), h("span", {}, t(label), hint && h("div", { class: "hint" }, hint)));
+}
+
+// What the form suggests, as in Home Assistant. A guest arrives at noon and leaves the next morning, a resident stays.
+const SUGGEST = { guest: { from: "12:00", days: "1" }, resident: { from: "", days: "" } };
+const END_TIME = "10:00";
+
+function codeForm(code) {
+  const { capabilities: caps, settings } = state;
+  const kind = code?.type ?? "guest", today = wall(Date.now() / 1000).slice(0, 10);
+  const oldFrom = wall(code?.valid_from), oldUntil = wall(code?.valid_until);
+  const pin = h("input", { name: "pin", inputmode: "numeric", autocomplete: "off", maxlength: caps.max_length, "aria-label": t("code"), value: code?.pin_code ?? "" });
+  const from = h("input", { type: "datetime-local", name: "from", value: oldFrom });
+  // An expired code without a start ends before today, so its number of days is negative until it is changed.
+  const days = h("input", { type: "number", name: "days", min: code ? null : 0, max: 36500, step: 1,
+    value: oldUntil && daysBetween((oldFrom || today).slice(0, 10), oldUntil.slice(0, 10)) });
+  const time = h("input", { type: "time", name: "time", required: true, value: oldUntil.slice(11) || END_TIME });
+  const until = h("p", { class: "hint until", "aria-live": "polite" });
+  const problem = h("p", { class: "error", role: "status", hidden: true }), note = h("p", { class: "warn", role: "status", hidden: true });
+  const failure = h("p", { class: "error", role: "alert", hidden: true }), submit = h("button", { class: "main" }, t(code ? "save" : "create"));
+  const dialog = openDialog(h("h2", {}, t(code ? "edit" : "create")),
+    field("name", h("input", { name: "name", required: true, autocomplete: "off", autofocus: true, value: code?.name ?? "" }), t("who")),
+    h("fieldset", {}, h("legend", {}, t("type")),
+      radio("type", "guest", "guest", t("guest_hint", { keys: range(caps.guest_keys), n: settings.guest_length }), kind === "guest"),
+      radio("type", "resident", "resident", t("resident_hint", { n: settings.resident_min_length }), kind === "resident")),
+    h("fieldset", {}, h("legend", {}, t("code")), h("div", { class: "digits" }, pin,
+      h("button", { type: "button", onclick: () => { generated = true; pin.value = newPin(type()); update(); } }, t("new_digits"))), problem),
+    field("valid_from", from, t("from_hint")),
+    h("div", {}, h("div", { class: "pair" }, field("f_days", days, t("f_days_hint")), field("f_time", time)), until,
+      h("p", { class: "hint" }, t("same_time", { zone: zone() }))),
+    field("max_uses", h("input", { type: "number", name: "uses", min: 0, max: 65535, value: code?.max_uses || "" }), t("uses_hint")),
+    note, failure, h("div", { class: "actions" }, closeButton(), submit));
+  const form = dialog.querySelector("form"), type = () => form.elements.type.value;
+  let generated = !code, fromTouched = Boolean(code), daysTouched = Boolean(code);
+  const suggest = () => {
+    if (generated) pin.value = newPin(type());
+    const { from: at, days: count } = SUGGEST[type()];
+    if (!fromTouched) from.value = at && `${today}T${at}`;
+    if (!daysTouched) days.value = count;
+  };
+  /** Time of the terminal, empty = no end. */
+  const end = () => {
+    if (days.value === "" || !time.value) return "";
+    const last = addDays((from.value || today).slice(0, 10), Number(days.value));
+    return last && `${last}T${time.value}`;
+  };
+  const update = () => {
+    const last = end();
+    time.disabled = days.value === "";
+    // Formatted as if it were UTC, so the browser's own time zone plays no part.
+    until.textContent = last ? t("f_until", { date: new Intl.DateTimeFormat(LOCALE, { timeZone: "UTC", weekday: "short", day: "numeric",
+      month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" }).format(new Date(`${last}Z`)) }) : "";
+    const bad = pinProblem(pin.value.trim(), type(), code?.id);
+    problem.hidden = !bad;
+    problem.textContent = bad ?? "";
+    pin.setAttribute("aria-invalid", Boolean(bad));
+    submit.disabled = Boolean(bad);
+    const hint = last ? epoch(last) < Date.now() / 1000 && "past" : type() === "guest" && "no_end";
+    note.hidden = !hint;
+    note.textContent = hint ? t(hint) : "";
+  };
+  form.addEventListener("input", ({ target }) => {
+    if (target === pin) generated = false;
+    if (target === from) fromTouched = true;
+    if (target === days) daysTouched = true;
+    if (target.name === "type") suggest();
+    update();
+  });
+  if (!code) suggest();
+  update();
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const name = form.elements.name.value.trim();
+    let error = new TextEncoder().encode(name).length > caps.max_name_bytes ? errorText("name_too_long") : undefined;
+    submit.disabled = true;
+    // An unchanged time keeps the seconds the form cannot show.
+    error ??= await command({ pin_code: { user: code?.id, user_enabled: code?.enabled ?? true, mode: code ? "replace" : "create", name, type: type(),
+      pin_code: pin.value.trim(), max_uses: Number(form.elements.uses.value) || 0,
+      valid_from: from.value === oldFrom ? code?.valid_from ?? 0 : epoch(from.value),
+      valid_until: end() === oldUntil ? code?.valid_until ?? 0 : epoch(end()) } });
+    submit.disabled = false;
+    failure.hidden = !error;
+    failure.textContent = error ?? "";
+    if (!error) dialog.close();
+  });
+}
+
+// ---- Log
+
+function logSection() {
+  const time = { day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" };
+  return h("section", { id: "log" }, h("h2", {}, t("log")),
+    records.length === 0 ? h("p", { class: "muted" }, t("no_log")) : h("div", { class: "scroll" }, h("table", {},
+      h("thead", {}, h("tr", {}, ["time", "event", "name"].map((c) => h("th", {}, t(c))))),
+      h("tbody", {}, records.map((r) => h("tr", { class: REFUSED.has(r.event_type) ? "refused" : OPENED.has(r.event_type) ? null : "system" },
+        h("td", {}, r.time ? date(r.time, time) : t("unknown_time")), h("td", {}, TEXTS[LANG].events[r.event_type] ?? r.event_type),
+        h("td", {}, r.name ?? "")))))),
+    more && h("button", { class: "older", onclick: async (event) => {
+      event.currentTarget.disabled = true;
+      try {
+        const page = await api(`log?before=${records.at(-1).seq}`);
+        records.push(...page.records);
+        more = page.more;
+      } catch { /* the button stays for another try */ }
+      render();
+    } }, t("older")));
+}
+
+// ---- Settings
+
+function settingsSection() {
+  const defs = Object.fromEntries(state.setting_defs.map((d) => [d.key, d]));
+  const listed = new Set(Object.values(GROUPS).flat());
+  const groups = { ...GROUPS, settings: Object.keys(defs).filter((key) => !listed.has(key)) }; // of a newer firmware
+  const input = (d) => {
+    const value = state.settings[d.key], label = TEXTS[LANG].defs[d.key] ?? d.label;
+    if (d.kind === "boolean") return h("label", { class: "choice" }, h("input", { type: "checkbox", name: d.key, checked: value }), h("span", {}, label));
+    return h("label", {}, h("span", { class: "label" }, d.unit ? `${label} (${d.unit})` : label), h("input", d.kind === "time"
+      ? { type: "time", name: d.key, value, required: true } : { type: "number", name: d.key, value, min: d.min, max: d.max, step: 1, required: true }));
+  };
+  const message = h("p", { role: "status" });
+  return h("section", { id: "settings" }, h("form", { onsubmit: async (event) => {
+    event.preventDefault();
+    const changed = {};
+    for (const element of event.currentTarget.elements) {
+      if (!element.name) continue;
+      const value = element.type === "checkbox" ? element.checked : element.type === "number" ? Number(element.value) : element.value;
+      if (value !== state.settings[element.name]) changed[element.name] = value;
+    }
+    const error = Object.keys(changed).length ? await run("command", { settings: changed }) : undefined;
+    if (!error) Object.assign(state.settings, changed);
+    message.className = error ? "error" : "good";
+    message.textContent = error ?? t("saved");
+  } }, Object.entries(groups).filter(([, keys]) => keys.some((key) => defs[key])).map(([group, keys]) => h("fieldset", {}, h("legend", {}, t(group)),
+    h("div", { class: "pair" }, keys.filter((key) => defs[key]).map((key) => input(defs[key]))))), message,
+  h("div", { class: "actions" }, h("button", { class: "main" }, t("save")))));
+}
+
+// ---- Setup, network and MQTT
+
+/** "Hlavní vchod" becomes "hlavni-vchod". Empty if nothing usable is left. */
+const addressName = (name) => name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-")
+  .replace(/^-/, "").slice(0, 31).replace(/-$/, "");
+
+function configForm(first) {
+  const { config, device } = state, mqtt = config.mqtt ?? {};
+  const kept = config.password_set, here = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const old = config.timezone || (here in ZONES.zones ? here : "UTC");
+  const secret = (name, known, extra = {}) => h("input", { type: "password", name, autocomplete: "new-password", placeholder: known ? t("f_unchanged") : null, ...extra });
+  const current = config.name || device.default_name, shown = config.name ? device.display_name : "";
+  // An unchanged name keeps the address, also one that was chosen by hand in older firmware.
+  const address = () => {
+    const typed = form.elements.display_name.value.trim();
+    return typed === shown && config.name ? config.name : addressName(typed) || device.default_name;
+  };
+  const addressHint = h("div", { class: "hint address" }), topicHint = h("div", { class: "hint" });
+  let ownMqttName = Boolean(config.mqtt);
+  const failure = h("p", { class: "error", role: "alert", hidden: true }), submit = h("button", { class: "main" }, t("save_restart"));
+  const broker = h("fieldset", { hidden: !config.mqtt },
+    h("div", {}, field("f_mqtt_name", h("input", { name: "mqtt_name", value: mqtt.name ?? current, maxlength: 32, autocomplete: "off", autocapitalize: "none" })), topicHint),
+    h("div", { class: "pair" }, field("f_host", h("input", { name: "host", value: mqtt.host, autocomplete: "off", autocapitalize: "none" })),
+      field("f_port", h("input", { type: "number", name: "port", min: 1, max: 65535, value: mqtt.port ?? 8883 })),
+      field("f_user", h("input", { name: "username", value: mqtt.username, autocomplete: "off", autocapitalize: "none" })),
+      field("f_mqtt_password", secret("mqtt_password", mqtt.password_set))),
+    h("label", { class: "choice" }, h("input", { type: "checkbox", name: "tls", checked: mqtt.tls ?? true }), h("span", {}, t("f_tls"))),
+    h("p", { class: "warn plain" }, t("f_plain")),
+    h("div", { class: "ca" }, field("f_ca", h("textarea", { name: "ca", spellcheck: "false" }, mqtt.ca ?? ""))));
+  const form = h("form", { autocomplete: "off" },
+    h("div", {}, field("f_label", h("input", { name: "display_name", value: shown, required: true, maxlength: 64, autocomplete: "off" }), first && t("f_label_hint")), addressHint),
+    field("f_password", secret("password", kept, { required: !kept, minlength: 10, maxlength: 63 }), t("f_password_hint")),
+    h("div", { class: "pair" },
+      field("f_ssid", h("input", { name: "ssid", value: config.ssid, required: true, maxlength: 32, list: "networks", autocapitalize: "none", autocomplete: "off" })),
+      field("f_wifi_password", secret("wifi_password", config.ssid, { maxlength: 63 }))),
+    h("datalist", { id: "networks" }, [...new Set((device.networks ?? []).map((n) => n.ssid))].map((ssid) => h("option", { value: ssid }))),
+    h("label", { class: "choice" }, h("input", { type: "checkbox", onchange: (e) => {
+      for (const n of ["password", "wifi_password", "mqtt_password"]) form.elements[n].type = e.currentTarget.checked ? "text" : "password";
+    } }), h("span", {}, t("f_show"))),
+    field("f_zone", h("select", { name: "zone" }, Object.keys(ZONES.zones).map((z) => h("option", { value: z, selected: z === old }, z)))),
+    h("fieldset", {}, h("legend", {}, t("f_relay")), h("div", { class: "row" }, radio("relay", "high", "f_high", null, config.relay === "high"),
+      radio("relay", "low", "f_low", null, config.relay === "low")), h("p", { class: "hint" }, t("f_relay_hint"))),
+    h("div", {}, h("label", { class: "choice" }, h("input", { type: "checkbox", name: "mqtt", checked: Boolean(config.mqtt) }), h("span", {}, t("f_mqtt"))),
+      !config.mqtt && h("p", { class: "hint" }, t("f_mqtt_hint"))),
+    broker, failure, h("div", { class: "actions" }, submit));
+  const update = () => {
+    const { mqtt: on, tls } = form.elements;
+    broker.hidden = !on.checked;
+    broker.querySelector(".ca").hidden = !tls.checked;
+    broker.querySelector(".plain").hidden = tls.checked;
+    // Suggested from the name until somebody changes it or it is in use
+    if (!ownMqttName) form.elements.mqtt_name.value = address();
+    addressHint.textContent = t("f_address", { url: `https://${address()}.local` });
+    topicHint.textContent = t("f_mqtt_name_hint", { topic: `smartlock/${form.elements.mqtt_name.value.trim()}` });
+  };
+  form.elements.tls.addEventListener("change", ({ currentTarget }) => {
+    const port = form.elements.port;
+    if (["1883", "8883", ""].includes(port.value)) port.value = currentTarget.checked ? 8883 : 1883;
+  });
+  form.addEventListener("input", ({ target }) => {
+    if (target === form.elements.mqtt_name) ownMqttName = true;
+    update();
+  });
+  update();
+  const send = async (body) => {
+    submit.disabled = true;
+    let result;
+    try {
+      result = await api("config", body);
+    } catch (error) {
+      result = { ok: false, text: error.message === "login" ? t("login") : t("no_answer") };
+    }
+    submit.disabled = false;
+    if (result.ok) return leave(first, body);
+    if (result.error === "confirm_delete_codes") {
+      confirmDialog(t("ask_codes", { n: result.codes }), t("delete_codes"), true, async () => { await send({ ...body, delete_codes: true }); });
+      return;
+    }
+    failure.hidden = false;
+    failure.textContent = result.text ?? errorText(result.error);
+  };
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    failure.hidden = true;
+    const e = form.elements, body = { name: address(), display_name: e.display_name.value.trim(), relay: e.relay.value };
+    body.timezone = { name: e.zone.value, ...ZONES.rules[ZONES.zones[e.zone.value]] };
+    if (e.password.value) body.password = e.password.value;
+    // An empty field means unchanged for a known network, and no password for a new one.
+    body.wifi = { ssid: e.ssid.value };
+    if (e.wifi_password.value || e.ssid.value !== config.ssid) body.wifi.password = e.wifi_password.value;
+    if (e.mqtt.checked) {
+      body.mqtt = { name: e.mqtt_name.value.trim(), host: e.host.value.trim(), port: Number(e.port.value), username: e.username.value, tls: e.tls.checked, ca: e.ca.value };
+      if (e.mqtt_password.value || !mqtt.password_set) body.mqtt.password = e.mqtt_password.value;
+    } else if (config.mqtt) body.mqtt = null;
+    send(body);
+  });
+  return form;
+}
+
+/** The terminal restarts, so this page cannot go on. */
+function leave(first, body) {
+  leaving = true;
+  clearTimeout(timer);
+  document.querySelectorAll("dialog").forEach((dialog) => dialog.close());
+  const address = `https://${body.name}.local/`;
+  $("head").querySelector("nav")?.remove();
+  $("page").replaceChildren(h("section", { id: "leaving" }, h("h2", {}, t("restarting")), h("p", {}, t("restart_next", { ssid: body.wifi.ssid })),
+    h("p", {}, h("a", { href: address }, address)), first && h("p", {}, t("restart_cert")), h("p", { class: "muted" }, first && t("restart_fail"))));
+}
+
+// ---- Installation, device, firmware, reset
+
+function installSection() {
+  const { pins } = state.device, name = { rows: "i_row", columns: "i_column" };
+  if (!pins) return null;
+  const line = (label, pin) => h("tr", {}, h("td", {}, label), h("td", {}, String(pin.gpio)), h("td", {}, pin.label));
+  return h("section", { id: "install" }, h("h2", {}, t("install")), h("div", { class: "scroll" }, h("table", {},
+    h("thead", {}, h("tr", {}, ["i_function", "i_pin", "i_label"].map((c) => h("th", {}, t(c))))),
+    h("tbody", {}, ["rows", "columns"].flatMap((kind) => pins[kind].map((pin, i) => line(t(name[kind], { n: i + 1, keys: [...pin.keys].join(" ") }), pin))),
+      line(t("i_latch"), pins.latch), pins.backlight && line(t("i_backlight"), pins.backlight)))),
+  h("p", { class: "hint" }, t("i_resistors")), h("p", { class: "hint" }, t("i_led")), h("p", { class: "hint" }, t("i_button")), h("p", { class: "hint" }, t("i_board_led")));
+}
+
+function duration(seconds) {
+  const d = Math.floor(seconds / 86400), hours = Math.floor(seconds / 3600) % 24, m = Math.floor(seconds / 60) % 60;
+  return [d && `${d} ${t("days")}`, (d || hours) && `${hours} ${t("hours")}`, `${m} ${t("minutes")}`].filter(Boolean).join(" ");
+}
+
+function systemSections() {
+  const { device } = state;
+  const facts = [["d_ip", device.ip], ["d_signal", device.rssi && `${device.rssi} dBm`], ["d_uptime", duration(device.uptime ?? 0)], ["d_firmware", device.firmware]];
+  return [
+    h("section", { id: "device" }, h("h2", {}, t("device")), h("table", {}, h("tbody", {}, facts.filter(([, v]) => v).map(([k, v]) => h("tr", {}, h("td", { class: "muted" }, t(k)), h("td", {}, v)))))),
+    h("section", { id: "network" }, h("h2", {}, t("network")), h("p", { class: "muted" }, t("network_hint")), configForm(false)),
+    installSection(), firmwareSection(), resetSection()];
+}
+
+function firmwareSection() {
+  const file = h("input", { type: "file", accept: ".bin", required: true, "aria-label": t("firmware") }), button = h("button", { class: "main" }, t("fw_start"));
+  const bar = h("progress", { max: 1, value: 0, hidden: true }), message = h("p", { role: "status" });
+  const done = (text, bad) => {
+    message.className = bad ? "error" : "good";
+    message.textContent = text;
+    bar.hidden = true;
+    button.disabled = !bad;
+    leaving = !bad;
+    if (bad) timer = setTimeout(tick, 10000);
+  };
+  return h("section", { id: "firmware" }, h("h2", {}, t("firmware")), h("form", { onsubmit: (event) => {
+    event.preventDefault();
+    const image = file.files[0];
+    if (!image || image.size === 0 || image.size > (device_limit() ?? Infinity)) return done(t("fw_big"), true);
+    clearTimeout(timer); // no other requests while the terminal writes
+    button.disabled = true;
+    bar.hidden = false;
+    message.textContent = "";
+    const request = new XMLHttpRequest(); // fetch cannot show the progress
+    request.upload.onprogress = (e) => { bar.value = e.loaded / e.total; };
+    request.onerror = () => done(t("no_answer"), true);
+    request.onload = () => {
+      let answer = {};
+      try { answer = JSON.parse(request.responseText); } catch { /* handled below */ }
+      if (request.status === 200 && answer.ok) return done(t("fw_done"), false);
+      done(request.status === 401 ? t("login") : errorText(answer.error ?? "busy"), true);
+    };
+    request.open("POST", "/api/firmware");
+    request.setRequestHeader("Content-Type", "application/octet-stream");
+    request.send(image);
+  } }, h("p", { class: "muted" }, t("fw_hint")), file, bar, message, h("div", { class: "actions" }, button)));
+}
+
+const device_limit = () => state.device.firmware_max;
+
+function resetSection() {
+  return h("section", { id: "reset" }, h("h2", {}, t("reset")), h("p", { class: "muted" }, t("reset_hint")),
+    h("div", { class: "actions" }, h("button", { class: "danger", onclick: () => confirmDialog(t("ask_reset"), t("do_reset"), true, async () => {
+      const error = await run("reset", { factory_reset: true });
+      if (!error) {
+        leaving = true;
+        clearTimeout(timer);
+        $("page").replaceChildren(h("section", { id: "leaving" }, h("p", {}, t("reset_done"))));
+      }
+      return error;
+    }) }, t("reset"))));
+}
+
+// ---- Page
+
+function renderHead() {
+  const { config, device, status } = state, name = config.name ? device.display_name : device.default_name;
+  document.title = name;
+  if (state.setup_only) return $("head").replaceChildren(h("h1", {}, name), languageChoice());
+  const focused = document.activeElement?.dataset?.focus;
+  $("head").replaceChildren(
+    h("div", { class: "row" }, h("h1", {}, name),
+      h("span", { class: `badge ${status.unlatched ? "good" : "muted"}`, id: "latch" }, t(status.unlatched ? "opened" : "closed")),
+      config.mqtt && h("span", { class: `badge ${device.mqtt_connected ? "good" : "warn"}` }, t(device.mqtt_connected ? "mqtt_on" : "mqtt_off")),
+      h("button", { class: "main unlatch", "data-focus": "unlatch", onclick: () => confirmDialog(t("ask_open"), t("open"), false, () => command({ state: "UNLOCK" })) }, t("open"))),
+    h("nav", {}, ["codes", "log", "settings", "system"].map((key) => h("button", { "data-focus": key, "aria-current": tab === key && "page",
+      onclick: () => { tab = key; render(); } }, t(key))), languageChoice()));
+  if (focused) $("head").querySelector(`[data-focus="${focused}"]`)?.focus();
+}
+
+/** Drawing the page again in another language must not empty a form. */
+function changeLanguage(value) {
+  chosen = value;
+  try { value ? localStorage.setItem("language", value) : localStorage.removeItem("language"); } catch { /* only until the page closes */ }
+  setLanguage();
+  const fields = () => [...$("page").querySelectorAll("input[name], select[name], textarea[name]")].filter((e) => e.type !== "file");
+  const typed = fields().map((e) => ({ value: e.value, checked: e.checked }));
+  render();
+  fields().forEach((e, i) => {
+    if (["checkbox", "radio"].includes(e.type)) e.checked = typed[i].checked;
+    else e.value = typed[i].value;
+  });
+  document.querySelectorAll("form").forEach((form) => form.dispatchEvent(new Event("input")));
+}
+
+const languageChoice = () => h("select", { class: "language", "data-focus": "language", "aria-label": t("language"),
+  onchange: (event) => changeLanguage(event.currentTarget.value) },
+[["", t("l_auto")], ["cs", "Čeština"], ["en", "English"]].map(([value, label]) => h("option", { value, selected: value === chosen }, label)));
+
+function problems() {
+  const { status } = state;
+  const lines = [status.locked_out && t("p_locked_out"), status.guest_paused && t("p_guest_paused"), !status.clock_valid && t("p_clock"), !status.log_ok && t("p_log")].filter(Boolean);
+  return lines.length > 0 && h("section", { id: "problems" }, lines.map((line) => h("p", { class: "warn" }, line)),
+    status.guest_paused && h("button", { onclick: () => command({ resume_guests: true }) }, t("resume")));
+}
+
+function render() {
+  if (leaving) return;
+  renderHead();
+  const content = state.setup_only
+    ? [h("section", { id: "setup" }, h("h2", {}, t("setup")), h("p", { class: "muted" }, state.configured ? t("setup_again") : t("setup_hint")), configForm(true)),
+      installSection(), state.configured && resetSection()]
+    : [problems(), ...{ codes: () => [codesSection()], log: () => [logSection()], settings: () => [settingsSection()], system: systemSections }[tab]()];
+  $("page").replaceChildren(...content.filter(Boolean));
+}
+
+$("page").append(h("section", { class: "muted" }, t("loading")));
+refresh();
+</script>
+</body>
+</html>

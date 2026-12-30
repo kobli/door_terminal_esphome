@@ -16,6 +16,8 @@ jobs:
       - run: cmake -S tests/core -B build/core -G Ninja && cmake --build build/core && build/core/test_core
       - run: python3 -m venv build/venv && build/venv/bin/pip install -r dev/requirements.txt
       - run: dev/protocol-test.sh
+      - run: build/venv/bin/playwright install --with-deps chromium
+      - run: dev/web-test.sh
   firmware:
     runs-on: ubuntu-24.04
     steps:
