@@ -53,6 +53,7 @@ Until then, use test codes only.
 | Reading along on the network | HTTPS for the page, TLS for MQTT | MQTT without TLS can be read |
 | Stolen terminal or backup | | Codes, page, Wi-Fi and MQTT passwords are stored readable. Change them all |
 | False time from the network | | NTP is not authenticated. A false time can revive an expired code. Delete old codes |
+| Page password or broker login of the terminal in wrong hands | A change on the page applies only to this door, never to others | Home Assistant takes over codes from the terminal, digits and names included. Everything about this door is open to them |
 | Old retained commands | Removed on connecting, unlatch ignored for 3 s | |
 
 Door handles that check after every key press can be opened with 1,028 key presses in a row (5 digits). This is accepted for

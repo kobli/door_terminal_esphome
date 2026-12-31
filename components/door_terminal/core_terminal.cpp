@@ -38,6 +38,7 @@ void Terminal::setup(uint64_t now_ms) {
   this->host_.latch(false, 0);
   this->settings_.load(this->kv_);
   this->store_.load();
+  this->changes_.load(this->store_, this->host_.random());
 
   this->log_ok_ = this->log_.begin();
   // The log ID changes when the log starts over, so an archive never mixes up two records with the same number.

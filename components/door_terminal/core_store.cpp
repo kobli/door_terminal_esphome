@@ -86,7 +86,7 @@ bool CodeStore::is_guest_style(const char *pin, const Settings &settings) const 
   return len == settings[GUEST_LENGTH] && strspn(pin, this->caps_.guest_keys.c_str()) == len;
 }
 
-const char *CodeStore::check_(const Code &code, const Settings &settings) const {
+const char *CodeStore::check_(const Code &code, const Settings &settings, uint32_t replaces) const {
   const size_t len = strlen(code.pin);
   if (code.id == 0)
     return "bad_id";
@@ -102,22 +102,31 @@ const char *CodeStore::check_(const Code &code, const Settings &settings) const 
   if (code.valid_until != 0 && code.valid_until <= code.valid_from)
     return "bad_validity";
   const Code *same_pin = this->find_pin(code.pin);
-  if (same_pin != nullptr && same_pin->id != code.id)
+  if (same_pin != nullptr && same_pin->id != code.id && same_pin->id != replaces)
     return "duplicate_pin";
   return nullptr;
 }
 
-const char *CodeStore::put(const Code &code, bool create_only, const Settings &settings) {
-  if (const char *error = this->check_(code, settings))
+const char *CodeStore::check(const Code &code, bool create_only, const Settings &settings, uint32_t replaces) const {
+  if (const char *error = this->check_(code, settings, replaces))
     return error;
-  int index = this->index_(code.id);
+  const int index = this->index_(code.id);
+  if (replaces != 0 && replaces != code.id && this->index_(replaces) >= 0)
+    return index >= 0 ? "id_in_use" : nullptr;
   // The same PIN again is a repeated command whose answer got lost, not a collision.
   if (index >= 0 && create_only && strcmp(this->codes_[index].pin, code.pin) != 0)
     return "id_in_use";
+  return index < 0 && this->index_(0) < 0 ? "full" : nullptr;
+}
+
+const char *CodeStore::put(const Code &code, bool create_only, const Settings &settings, uint32_t replaces) {
+  if (const char *error = this->check(code, create_only, settings, replaces))
+    return error;
+  int index = replaces == 0 ? -1 : this->index_(replaces);
+  if (index < 0)
+    index = this->index_(code.id);
   if (index < 0)
     index = this->index_(0);
-  if (index < 0)
-    return "full";
   return this->save_(index, code) ? nullptr : "storage_error";
 }
 
@@ -142,6 +151,15 @@ bool CodeStore::remove(uint32_t id) {
   return true;
 }
 
+bool CodeStore::renumber(uint32_t id, uint32_t new_id) {
+  const int index = this->index_(id);
+  if (index < 0)
+    return false;
+  Code code = this->codes_[index];
+  code.id = new_id;
+  return this->save_(index, code);
+}
+
 bool CodeStore::count_use(uint32_t id) {
   const int index = this->index_(id);
   if (index < 0)
@@ -151,6 +169,107 @@ bool CodeStore::count_use(uint32_t id) {
     return true;
   code.uses++;
   return this->save_(index, code);
+}
+
+// ---- ChangeStore
+
+static const char *const LAST_CHANGE_KEY = "change";
+
+// As stored in flash
+struct StoredChange {
+  uint32_t id;
+  uint32_t change;
+  uint32_t deleted;
+  char name[MAX_NAME + 1];
+};
+
+static void change_key(char (&key)[8], size_t index) { snprintf(key, sizeof(key), "x%02u", static_cast<unsigned>(index)); }
+
+void ChangeStore::load(CodeStore &codes, uint32_t random) {
+  if (this->kv_.load(LAST_CHANGE_KEY, &this->last_, sizeof(this->last_)) != sizeof(this->last_)) {
+    this->last_ = random & 0x3FFFFFFF;
+    this->kv_.save(LAST_CHANGE_KEY, &this->last_, sizeof(this->last_));
+  }
+  for (size_t i = 0; i < MAX; i++) {
+    char key[8];
+    change_key(key, i);
+    StoredChange stored{};
+    this->changes_[i] = Change{};
+    if (this->kv_.load(key, &stored, sizeof(stored)) != sizeof(stored) || stored.id == 0)
+      continue;
+    this->changes_[i] = {stored.id, stored.change, stored.deleted != 0};
+    if (stored.deleted) {
+      codes.remove(stored.id);
+    } else if (codes.find(stored.id) == nullptr) {
+      this->confirm(stored.id);
+    }
+  }
+}
+
+const ChangeStore::Change *ChangeStore::find(uint32_t id) const {
+  for (const auto &change : this->changes_) {
+    if (id != 0 && change.id == id)
+      return &change;
+  }
+  return nullptr;
+}
+
+uint32_t ChangeStore::number(uint32_t id) const {
+  const Change *change = this->find(id);
+  return change == nullptr ? 0 : change->change;
+}
+
+const char *ChangeStore::record(uint32_t id, bool deleted, const char *name) {
+  const Change *slot = this->find(id);
+  for (const auto &change : this->changes_) {
+    if (slot == nullptr && change.id == 0)
+      slot = &change;
+  }
+  if (slot == nullptr) {
+    // Without a key manager nobody ever confirms. Deletions of codes that never got a final number are the least useful ones.
+    for (const auto &change : this->changes_) {
+      if (change.deleted && change.id >= TEMPORARY_ID && (slot == nullptr || change.change < slot->change))
+        slot = &change;
+    }
+  }
+  if (slot == nullptr)
+    return "too_many_changes";
+  const size_t index = slot - this->changes_;
+  const uint32_t number = this->last_ + 1;
+  StoredChange stored{id, number, deleted, {}};
+  strncpy(stored.name, name, MAX_NAME);
+  char key[8];
+  change_key(key, index);
+  if (!this->kv_.save(LAST_CHANGE_KEY, &number, sizeof(number)))
+    return "storage_error";
+  this->last_ = number;
+  if (!this->kv_.save(key, &stored, sizeof(stored)))
+    return "storage_error";
+  this->changes_[index] = {id, number, deleted};
+  return nullptr;
+}
+
+bool ChangeStore::confirm(uint32_t id) {
+  const Change *change = this->find(id);
+  if (change == nullptr)
+    return true;
+  const size_t index = change - this->changes_;
+  char key[8];
+  change_key(key, index);
+  if (!this->kv_.erase(key))
+    return false;
+  this->changes_[index] = Change{};
+  return true;
+}
+
+std::string ChangeStore::deleted_name(size_t index) const {
+  char key[8];
+  change_key(key, index);
+  StoredChange stored{};
+  if (this->kv_.load(key, &stored, sizeof(stored)) != sizeof(stored))
+    return "";
+  stored.name[MAX_NAME] = '\0';
+  return stored.name;
 }
 
 // ---- LogStore

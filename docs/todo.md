@@ -3,6 +3,7 @@
 ## Terminal
 
 - [x] Home Assistant version: 2026.12.3, newer than the 2026.12.2 its security notice asks for
+- [ ] Update `hass_key_manager` in Home Assistant, **then** the firmware. The board has MQTT on, so its codes keep their numbers
 - [ ] Commit address: compare with https://github.com/settings/emails before the first push
 - [x] Bench test with a wire and LEDs, see [bench-test.md](bench-test.md)
 - [ ] Bench test 18: time-limited code without a known time, skipped on the board (covered by the unit tests)
@@ -25,7 +26,11 @@
 
 - [x] Memory for HTTPS and MQTT over TLS, measured on the board
 - [x] Logic and page tested on the computer; the firmware starts on the board and opens its hotspot
-- [ ] Bench tests 20-33 in [bench-test.md](bench-test.md)
+- [x] Codes can be managed on the page during an outage and are synced afterwards, tested with the simulator, a real broker and Home
+      Assistant
+- [ ] Two codes that swap their digits in Home Assistant while the terminal is offline block each other and stay "Rejected". Change
+      one of them to other digits first
+- [ ] Bench tests 20-37 in [bench-test.md](bench-test.md)
 - [x] Factory reset works on the board: settings and log are erased, the setup hotspot opens
 - [x] Own board updated to the new firmware and set up through the hotspot
 - [x] Firmware update on the web page works on the board; a wrong and a damaged file are still to be tried (bench test 28)

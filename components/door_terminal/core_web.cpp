@@ -85,7 +85,7 @@ void WebApi::state_(JsonObject out) {
   this->host_.describe(out["device"].to<JsonObject>());
   if (this->setup_only_)
     return;
-  out["codes_read_only"] = this->config_.mqtt.enabled();
+  out["open_deletions"] = this->terminal_.open_deletions();
   JsonObject status = out["status"].to<JsonObject>();
   this->terminal_.status_to_json(status);
   status["unlatched"] = this->terminal_.latch_active();
@@ -120,12 +120,12 @@ void WebApi::log_(const std::string &query, JsonObject out) {
 
 void WebApi::command_(JsonObject in, JsonObject out) {
   const char *error = nullptr;
-  if (!in["pin_code"].isUnbound()) {
-    if (this->config_.mqtt.enabled()) {
-      error = "managed_by_mqtt";
-    } else if (in["pin_code"].is<JsonObject>() && in["pin_code"]["user"].isNull()) {
-      in["pin_code"]["user"] = this->terminal_.free_code_id();
+  if (in["pin_code"].is<JsonObject>()) {
+    if (in["pin_code"]["user"].isNull()) {
+      in["pin_code"]["user"] = this->terminal_.new_code_id();
       in["pin_code"]["mode"] = "create";
+    } else if (!this->terminal_.has_code(in["pin_code"]["user"] | 0u)) {
+      error = "no_such_code";  // deleted or renumbered by Home Assistant while the page was open
     }
   } else if (!in["log_ack"].isUnbound()) {
     error = "unknown_command";  // only the archive in Home Assistant may confirm records
@@ -141,12 +141,6 @@ void WebApi::command_(JsonObject in, JsonObject out) {
 WebResponse::Then WebApi::change_config_(JsonObjectConst in, JsonObject out) {
   Config next = this->config_;
   const char *error = next.change(in);
-  const size_t codes = this->terminal_.code_count();
-  const bool clears = next.clear_codes && !this->config_.clear_codes;
-  if (error == nullptr && clears && codes > 0 && in["delete_codes"] != true) {
-    error = "confirm_delete_codes";
-    out["codes"] = codes;
-  }
   if (error == nullptr) {
     const bool new_wifi = next.wifi_ssid != this->config_.wifi_ssid || next.wifi_password != this->config_.wifi_password;
     if (!next.save(this->kv_)) {

@@ -28,7 +28,7 @@ Do this right after flashing: until then, everybody nearby who knows the public 
    | Password for this page | At least 10 characters. Keep it safe |
    | Wi-Fi | Your network, 2.4 GHz |
    | Relay | Does the relay module switch on HIGH or on LOW? See its description. The latch does nothing until you choose |
-   | Home Assistant (MQTT) | Leave it off to manage codes on the page, see section 6 |
+   | Home Assistant (MQTT) | Can stay off and be turned on later, see section 6 |
 
 4. *Save and restart*. Join your own Wi-Fi again and, after about a minute, open the address from the form.
 5. **The browser warns about the certificate.** That is expected: the terminal made it itself. Accept it once per browser.
@@ -96,12 +96,18 @@ everybody in your network can read the codes.
 
 - *Name in MQTT* makes the topic, e.g. `smartlock/front_door`. It is suggested once and then stays, also when you rename the
   terminal. With another one Home Assistant shows a new device; remove the old one there with *Forget*.
-- Codes are then managed in Home Assistant with `hass_key_manager`; the page only shows them. Guest codes made there use only
-  the digits 1-4, so that they also work on door handles.
-- **Turning it on deletes all codes on the terminal.** Until Home Assistant has sent its own, no code opens the door. Have a key
-  with you.
-- Uses are counted from 0 again. Delete used-up one-time codes in Home Assistant first, or they work once more.
-- Turning it off keeps the codes, and the page manages them again.
+- Codes can then be managed in Home Assistant with `hass_key_manager` **and** on the page, also while the broker or Home Assistant is
+  down. Guest codes made in Home Assistant use only the digits 1-4, so that they also work on door handles.
+- **What you change on the page applies only to this door.** Home Assistant takes it over when it is connected; until then the page
+  shows *Not in Home Assistant yet*. If the code also works on other doors, they keep the previous version, and Home Assistant
+  shows two codes from then on.
+- If the same code was changed in both places, this door uses the version from the page. A deletion always wins.
+- *Conflict* in Home Assistant means that a code from the page has the same digits as another code for this door. Change or delete
+  one of them there.
+- **Turning it on keeps the codes** and sends them to Home Assistant, digits included. Codes that Home Assistant has for this door are
+  added.
+- Turning it off keeps the codes too. Changes made in the meantime are sent when you turn it on again.
+- Update `hass_key_manager` before the terminal. An old one shows changes from the page as unknown codes or *Rejected*.
 
 ## What if …
 

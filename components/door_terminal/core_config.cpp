@@ -126,7 +126,6 @@ void Config::load(KvStorage &kv) {
   this->mqtt.password = text(mqtt["password"]);
   this->mqtt.tls = mqtt["tls"] | false;
   this->mqtt.ca = text(mqtt["ca"]);
-  this->clear_codes = doc["clear_codes"] | false;
 }
 
 bool Config::save(KvStorage &kv) const {
@@ -149,8 +148,6 @@ bool Config::save(KvStorage &kv) const {
     mqtt["tls"] = this->mqtt.tls;
     mqtt["ca"] = this->mqtt.ca;
   }
-  if (this->clear_codes)
-    doc["clear_codes"] = true;
   std::string data;
   serializeJson(doc, data);
   return !doc.overflowed() && data.size() <= MAX_STORED && kv.save(KEY, data.data(), data.size());
@@ -262,8 +259,6 @@ const char *Config::change(JsonObjectConst in) {
     return "bad_timezone";
   if (next.relay == Relay::UNKNOWN)
     return "bad_relay";
-  if (next.mqtt.enabled() && !this->mqtt.enabled())
-    next.clear_codes = true;
   *this = next;
   return nullptr;
 }

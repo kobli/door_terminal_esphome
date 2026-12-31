@@ -1,6 +1,7 @@
 """The web page in a real browser, on the simulated terminal. Run with dev/web-test.sh."""
 
 import base64
+import http.client
 import json
 import os
 from pathlib import Path
@@ -56,6 +57,16 @@ class Terminal:
         except urllib.error.HTTPError as error:
             with error:
                 return error.code, json.load(error)
+
+    def back(self):
+        """The state after a restart. It can take seconds, because the MQTT client first finishes waiting for its broker."""
+        for _ in range(100):
+            time.sleep(0.2)
+            try:
+                return self.api("state")[1]
+            except (OSError, http.client.HTTPException):
+                pass
+        raise AssertionError("the simulated terminal did not come back")
 
     def set_up(self, **changes):
         zone = {"name": "Europe/Prague", "offset": -3600, "summer": -7200, "start": [1, 3, 5, 0, 0, 7200], "end": [1, 10, 5, 0, 0, 10800]}
@@ -188,7 +199,7 @@ class PageTest(unittest.TestCase):
         page.locator("dialog button.main").click()
         expect(row).to_contain_text("Žofie")
         changed = self.terminal.api("state")[1]["codes"][0]
-        self.assertEqual({**changed, "name": ""}, {**code, "name": "", "uses": 1})
+        self.assertEqual({**changed, "name": "", "local_change": 0}, {**code, "name": "", "uses": 1, "local_change": 0})
         # A resident has no dates; days alone count from today
         page.locator("button.create").click()
         page.locator("dialog [name=type][value=resident]").check()
@@ -250,9 +261,10 @@ class PageTest(unittest.TestCase):
         page = self.open()
         self.tab(page, "System")
         self.picture(page, "system")
-        # Turning MQTT on asks before the codes go
+        # Turning MQTT on keeps the codes and says where they go
         network = page.locator("#network")
         network.locator("[name=mqtt]").check()
+        expect(network).to_contain_text("with their digits, are sent there")
         # Suggested from the name, but free: MQTT allows underscores, the address does not
         expect(network.locator("[name=mqtt_name]")).to_have_value("front-door")
         network.locator("[name=mqtt_name]").fill("front_door")
@@ -267,18 +279,23 @@ class PageTest(unittest.TestCase):
         network.locator("[name=tls]").uncheck()
         expect(network.locator(".plain")).to_be_visible()
         network.locator("button.main").click()
-        expect(page.locator("dialog")).to_contain_text("deletes all 1 codes")
-        page.locator("dialog button", has_text="Cancel").click()
-        self.assertEqual(self.terminal.api("state")[1]["code_count"], 1)
-        network.locator("button.main").click()
-        page.locator("dialog button.main").click()
         expect(page.locator("#leaving")).to_be_visible()
-        time.sleep(0.5)
-        # Home Assistant manages the codes now
+        self.assertEqual([c["name"] for c in self.terminal.back()["codes"]], ["Anna"])
+        # Without a connection, codes can be managed here and wait for Home Assistant
         page.reload()
-        expect(page.locator("#codes")).to_contain_text("managed by Home Assistant")
-        expect(page.locator("button.create")).to_have_count(0)
         expect(page.locator("header")).to_contain_text("MQTT not connected")
+        page.locator("button.create").click()
+        expect(page.locator("dialog .this-door")).to_contain_text("only to this door")
+        page.locator("dialog [name=name]").fill("Outage")
+        page.locator("dialog button.main").click()
+        row = page.locator("table.codes tbody tr", has_text="Outage")
+        expect(row.locator(".not-synced")).to_be_visible()
+        self.picture(page, "codes-not-synced")
+        row.locator("button.delete").click()
+        expect(page.locator("dialog")).to_contain_text("only to this door")
+        page.locator("dialog button.main").click()
+        expect(row).to_have_count(0)
+        expect(page.locator(".open-deletions")).to_contain_text(": 1.")
         expect(page.locator("h1")).to_have_text("Main entrance")
         config = self.terminal.api("state")[1]["config"]
         self.assertEqual((config["name"], config["mqtt"]["name"]), ("main-entrance", "front_door"))
@@ -297,8 +314,7 @@ class PageTest(unittest.TestCase):
         page.locator("#reset button").click()
         page.locator("dialog button.main").click()
         expect(page.locator("#leaving")).to_contain_text("Everything is deleted")
-        time.sleep(0.5)
-        state = self.terminal.api("state")[1]
+        state = self.terminal.back()
         self.assertEqual((state["configured"], state["code_count"], state["config"]["ssid"]), (False, 0, ""))
 
     def test_language(self):

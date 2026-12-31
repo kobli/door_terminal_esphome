@@ -18,8 +18,15 @@
 | The latch pin is not touched before the relay type is chosen | A wrong guess holds the door open. The keypad is off as well, or a one-time code would be used up for nothing |
 | The hotspot never opens by itself once the Wi-Fi has worked | Otherwise jamming the Wi-Fi would open a way in |
 | The BOOT button acts on release | One can see by the LED on the board what will happen, and a stuck button does nothing |
-| Only one manager: the page, or Home Assistant when MQTT is on | Home Assistant does not notice changes made elsewhere |
-| Turning MQTT on deletes all codes | Codes of two managers never mix, so none is forgotten or differs unnoticed. Done at the next start, so a power cut cannot leave half of it |
+| **The terminal is a standalone unit. Home Assistant can control it and shows its state** | Wanted by the owner. A door must stay manageable when the broker or Home Assistant is down |
+| Codes can always be managed on the page, also with MQTT | Follows from that. Replaces "only one manager" |
+| A change on the page never affects other doors | The terminal knows only its own door. If a code is also on others, Home Assistant splits it |
+| The terminal remembers every change on the page until Home Assistant confirms it, and refuses commands that do not know about it | After an outage Home Assistant first sends what waited, before it has read what changed here |
+| Deletions are remembered by number and name | Digits could have changed, and must not be in retained messages. The name guards against a restored database that gives a number twice |
+| Changes are remembered as a state per code, not as a history | Every step can be repeated, so lost messages and power cuts do no harm |
+| Codes made on the page get temporary numbers from 2147483648 on | Two terminals and Home Assistant would otherwise use the same numbers |
+| Turning MQTT on keeps the codes and sends them to Home Assistant | It is the same as the end of a long outage. Replaces the deletion of all codes |
+| When the list of changes is full, deletions of codes that never got a final number are dropped first | With MQTT but without the key manager nobody ever confirms, and the page must keep working |
 | Wi-Fi is started by our component | ESPHome otherwise uses a login that older firmware stored, and the setup hotspot would not open |
 | MQTT with or without TLS through a linker wrap | ESPHome decides this when it is compiled. If the wrap ever fails, the connection uses TLS |
 | Low priority for the web server | Setting up a secure connection blocked the keypad for up to 0.5 s |

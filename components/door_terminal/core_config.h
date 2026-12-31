@@ -39,8 +39,6 @@ struct Config {
   Timezone timezone;
   Relay relay{Relay::UNKNOWN};
   MqttConfig mqtt;
-  // Set together with MQTT and done at the next start, so a power cut cannot leave codes of two managers mixed.
-  bool clear_codes{false};
 
   bool configured() const { return !this->password.empty(); }
 

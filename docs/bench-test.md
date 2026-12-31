@@ -110,8 +110,12 @@ With LEDs, not with a relay or latch. Tests 20-22 follow [manual.md](manual.md) 
 | 26 | Change *Relay* to LOW | D26 is on when closed, off for the opening time. Change it back | |
 | 27 | Hold BOOT 3 s, release | The LED on the board blinks slowly, then the hotspot opens; it needs the page password and shows no codes. Normal again after 10 min | |
 | 28 | Upload a text file, then a damaged copy of the firmware, then the real one | The first two are refused and nothing changes; the third restarts, codes stay | |
-| 29 | Turn on MQTT without TLS, then with TLS and the CA certificate | Asks about the codes; connected both times; Home Assistant sends its codes | |
+| 29 | Turn on MQTT without TLS, then with TLS and the CA certificate | Codes stay and appear in Home Assistant; connected both times; Home Assistant sends its codes | |
 | 30 | TLS with another CA certificate | Not connected | |
 | 31 | Turn MQTT off | Codes stay and can be changed on the page | |
 | 32 | Factory reset on the page, set up again, then with BOOT for 10 s | Everything is gone both times; D26 never lights | |
 | 33 | Restart, change settings that restart, update | D26 never lights | |
+| 34 | Stop the broker. On the page create a code, edit one that is also on another lock, delete a third. Enter all three | The new and the edited one light D26, the deleted one does not. The page shows *Not in Home Assistant yet* | |
+| 35 | Start the broker | Home Assistant shows the same codes for this door within a minute; the other lock is unchanged; the marks on the page are gone | |
+| 36 | Stop the broker, delete a code on the page, pull the power at once, start again, start the broker | The code does not work and is gone in Home Assistant | |
+| 37 | Look at *free memory* with 50 codes and a connected broker | Note the value; no restarts | |

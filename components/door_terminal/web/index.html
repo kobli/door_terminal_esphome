@@ -37,7 +37,7 @@ nav { align-items: center; }
 .error { color: var(--red); }
 .warn { color: var(--amber); }
 .good { color: var(--green); }
-.badge { padding: 2px 9px; border-radius: 10px; border: 1px solid currentColor; font-size: 13px; white-space: nowrap; }
+.badge { display: inline-block; padding: 2px 9px; border-radius: 10px; border: 1px solid currentColor; font-size: 13px; white-space: nowrap; }
 .scroll { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; }
 th { text-align: left; font-weight: 500; color: var(--muted); }
@@ -92,7 +92,8 @@ const TEXTS = {
     p_locked_out: "Keypad locked out after wrong codes", p_guest_paused: "Guest codes paused after wrong codes",
     p_clock: "The time is not known yet. Codes with a time limit are refused.", p_log: "The access log cannot be written.",
     resume: "Resume guest codes", mqtt_on: "MQTT connected", mqtt_off: "MQTT not connected",
-    read_only: "Codes are managed by Home Assistant. Turn MQTT off to manage them here.",
+    not_synced: "Not in Home Assistant yet", open_deletions: "Deleted here, but Home Assistant does not know yet: {n}.",
+    this_door: "Applies only to this door. Home Assistant takes it over as soon as it is connected.",
     create: "Create a code", edit: "Edit", remove: "Delete", name: "Name", code: "Code", type: "Type", state: "State",
     valid_from: "Valid from", valid_until: "Valid until", uses: "Remaining uses", guest: "Guest", resident: "Resident",
     now: "now", forever: "no end", unlimited: "unlimited", no_codes: "No codes yet.",
@@ -115,11 +116,10 @@ const TEXTS = {
     f_unchanged: "unchanged", f_show: "Show passwords", f_ssid: "Wi-Fi name", f_wifi_password: "Wi-Fi password", f_zone: "Time zone",
     f_relay: "Relay", f_high: "Switches on HIGH", f_low: "Switches on LOW",
     f_relay_hint: "See the description of your relay module. Test with an LED before you connect a latch: with the wrong choice the door stays open.",
-    f_mqtt: "Use Home Assistant (MQTT)", f_mqtt_hint: "Then codes are managed there and no longer on this page. All codes on the terminal are deleted once.",
+    f_mqtt: "Use Home Assistant (MQTT)", f_mqtt_hint: "Then codes can be managed there and on this page. All codes on this terminal, with their digits, are sent there through the broker.",
     f_host: "Address of the broker", f_port: "Port", f_user: "User name", f_mqtt_password: "Password", f_tls: "Encrypted (TLS)",
     f_ca: "CA certificate (PEM)", f_plain: "Without TLS, everybody in the network can read the codes.",
-    save_restart: "Save and restart", ask_codes: "Turning on MQTT deletes all {n} codes on this terminal. No code opens the door until Home Assistant has sent its own.",
-    delete_codes: "Delete codes and restart",
+    save_restart: "Save and restart",
     restarting: "The terminal restarts…", restart_next: "Connect to the Wi-Fi “{ssid}” again and open this address after about a minute:",
     restart_cert: "The browser warns about the certificate because the terminal made it itself. Accept it, then log in as “admin” with your new password.",
     restart_fail: "If the page does not appear, the hotspot opens again after about two minutes and you can correct the Wi-Fi.",
@@ -140,7 +140,8 @@ const TEXTS = {
       duplicate_pin: "These digits are already used.", full: "There is no space for another code.", bad_length: "Wrong number of digits.",
       not_a_guest_code: "Not a valid guest code.", bad_validity: "The end must be after the start.", name_too_long: "The name is too long.",
       storage_error: "It could not be stored.", remote_unlatch_disabled: "“Remote unlatch” is turned off in the settings.",
-      bad_value: "One of the values is not possible.", managed_by_mqtt: "Codes are managed by Home Assistant.",
+      bad_value: "One of the values is not possible.", no_such_code: "This code was changed or deleted in Home Assistant in the meantime. Close this window and look again.",
+      too_many_changes: "Too many deletions are waiting for Home Assistant. Connect it first.",
       bad_display_name: "The name is too long.", bad_name: "No address can be made from this name.",
       bad_mqtt_name: "The name in MQTT may contain only letters without accents, digits, hyphens and underscores, at most 32.", bad_password: "The page password needs 10 to 63 characters without accents.",
       password_missing: "Choose a password for this page.", bad_ssid: "Enter the name of your Wi-Fi.",
@@ -166,7 +167,8 @@ const TEXTS = {
     p_locked_out: "Klávesnice je po chybných kódech zablokovaná", p_guest_paused: "Kódy hostů jsou po chybných kódech pozastavené",
     p_clock: "Čas zatím není známý. Časově omezené kódy jsou odmítány.", p_log: "Nelze zapisovat záznamy o přístupu.",
     resume: "Obnovit kódy hostů", mqtt_on: "MQTT připojeno", mqtt_off: "MQTT nepřipojeno",
-    read_only: "Kódy spravuje Home Assistant. Chcete-li je spravovat zde, vypněte MQTT.",
+    not_synced: "Ještě není v Home Assistantu", open_deletions: "Smazáno zde, ale Home Assistant to ještě neví: {n}.",
+    this_door: "Týká se jen těchto dveří. Home Assistant to převezme, jakmile bude připojený.",
     create: "Vytvořit kód", edit: "Upravit", remove: "Smazat", name: "Jméno", code: "Kód", type: "Typ", state: "Stav",
     valid_from: "Platí od", valid_until: "Platí do", uses: "Zbývá použití", guest: "Host", resident: "Obyvatel",
     now: "ihned", forever: "bez konce", unlimited: "neomezeně", no_codes: "Zatím žádné kódy.",
@@ -189,11 +191,10 @@ const TEXTS = {
     f_unchanged: "beze změny", f_show: "Zobrazit hesla", f_ssid: "Název Wi-Fi", f_wifi_password: "Heslo Wi-Fi", f_zone: "Časové pásmo",
     f_relay: "Relé", f_high: "Spíná při HIGH", f_low: "Spíná při LOW",
     f_relay_hint: "Viz popis vašeho modulu s relé. Než připojíte zámek, vyzkoušejte to s LED: při špatné volbě zůstanou dveře otevřené.",
-    f_mqtt: "Používat Home Assistant (MQTT)", f_mqtt_hint: "Kódy se pak spravují tam, a ne na této stránce. Všechny kódy v terminálu se jednorázově smažou.",
+    f_mqtt: "Používat Home Assistant (MQTT)", f_mqtt_hint: "Kódy pak lze spravovat tam i na této stránce. Všechny kódy z tohoto terminálu se tam i s číslicemi pošlou přes broker.",
     f_host: "Adresa brokeru", f_port: "Port", f_user: "Uživatelské jméno", f_mqtt_password: "Heslo", f_tls: "Šifrovaně (TLS)",
     f_ca: "Certifikát CA (PEM)", f_plain: "Bez TLS může kódy přečíst kdokoli v síti.",
-    save_restart: "Uložit a restartovat", ask_codes: "Zapnutí MQTT smaže všechny kódy v tomto terminálu ({n}). Dokud Home Assistant nepošle své, žádný kód dveře neotevře.",
-    delete_codes: "Smazat kódy a restartovat",
+    save_restart: "Uložit a restartovat",
     restarting: "Terminál se restartuje…", restart_next: "Připojte se zpět k Wi-Fi „{ssid}“ a asi po minutě otevřete tuto adresu:",
     restart_cert: "Prohlížeč varuje před certifikátem, protože si ho terminál vytvořil sám. Přijměte ho a přihlaste se jako „admin“ svým novým heslem.",
     restart_fail: "Pokud se stránka neobjeví, asi po dvou minutách se znovu otevře hotspot a Wi-Fi můžete opravit.",
@@ -214,7 +215,8 @@ const TEXTS = {
       duplicate_pin: "Tyto číslice se už používají.", full: "Pro další kód není místo.", bad_length: "Nesprávný počet číslic.",
       not_a_guest_code: "Neplatný kód pro hosta.", bad_validity: "Konec musí být po začátku.", name_too_long: "Jméno je příliš dlouhé.",
       storage_error: "Nepodařilo se to uložit.", remote_unlatch_disabled: "„Otevírání na dálku“ je v nastavení vypnuté.",
-      bad_value: "Některá hodnota není možná.", managed_by_mqtt: "Kódy spravuje Home Assistant.",
+      bad_value: "Některá hodnota není možná.", no_such_code: "Tento kód se mezitím změnil nebo smazal v Home Assistantu. Zavřete toto okno a podívejte se znovu.",
+      too_many_changes: "Na Home Assistant čeká příliš mnoho smazaných kódů. Nejprve ho připojte.",
       bad_display_name: "Název je příliš dlouhý.", bad_name: "Z tohoto názvu nelze vytvořit adresu.",
       bad_mqtt_name: "Název v MQTT smí obsahovat jen písmena bez diakritiky, číslice, pomlčky a podtržítka, nejvýše 32.", bad_password: "Heslo stránky musí mít 10 až 63 znaků bez diakritiky.",
       password_missing: "Zvolte heslo této stránky.", bad_ssid: "Zadejte název vaší Wi-Fi.",
@@ -376,10 +378,10 @@ function openDialog(...content) {
 
 const closeButton = () => h("button", { type: "button", onclick: (e) => e.currentTarget.closest("dialog").close() }, t("cancel"));
 
-function confirmDialog(text, action, danger, work) {
+function confirmDialog(text, action, danger, work, hint) {
   const message = h("p", { class: "error", role: "alert", hidden: true });
   const button = h("button", { class: danger ? "main danger" : "main" }, action);
-  const dialog = openDialog(h("p", {}, text), message, h("div", { class: "actions" }, closeButton(), button));
+  const dialog = openDialog(h("p", {}, text), hint && h("p", { class: "hint" }, hint), message, h("div", { class: "actions" }, closeButton(), button));
   dialog.querySelector("form").addEventListener("submit", async (event) => {
     event.preventDefault();
     button.disabled = true;
@@ -403,29 +405,30 @@ function codeState(code) {
 }
 
 function codesSection() {
-  const fixed = state.codes_read_only;
+  const shared = Boolean(state.config.mqtt);
   const columns = ["name", "code", "type", "state", "valid_from", "valid_until", "uses"];
   // Longest valid first
   const codes = [...state.codes].sort((a, b) => (b.valid_until || Infinity) - (a.valid_until || Infinity) || a.name.localeCompare(b.name));
   const cell = (label, content, cls) => h("td", { "data-label": t(label), class: cls }, content);
   return h("section", { id: "codes" },
     h("div", { class: "row between" }, h("h2", {}, t("codes")),
-      !fixed && h("button", { class: "main create", onclick: () => codeForm() }, t("create"))),
-    fixed && h("p", { class: "muted" }, t("read_only")),
+      h("button", { class: "main create", onclick: () => codeForm() }, t("create"))),
+    shared && state.open_deletions > 0 && h("p", { class: "muted open-deletions" }, t("open_deletions", { n: state.open_deletions })),
     codes.length === 0 ? h("p", { class: "muted" }, t("no_codes")) : h("div", { class: "scroll" }, h("table", { class: "codes" },
       h("thead", {}, h("tr", {}, columns.map((c) => h("th", {}, t(c))), h("th"))),
       h("tbody", {}, codes.map((code) => {
         const now = codeState(code);
         return h("tr", { class: ["expired", "used_up", "disabled"].includes(now) && "gone" },
           cell("name", code.name || "–"), cell("code", code.pin_code, "pin"), cell("type", t(code.type)),
-          cell("state", h("span", { class: `badge ${now === "active" ? "good" : "muted"}` }, t(`s_${now}`))),
+          cell("state", [h("span", { class: `badge ${now === "active" ? "good" : "muted"}` }, t(`s_${now}`)), " ",
+            shared && code.local_change && h("span", { class: "badge warn not-synced" }, t("not_synced"))]),
           cell("valid_from", code.valid_from ? day(code.valid_from) : t("now")),
           cell("valid_until", code.valid_until ? day(code.valid_until) : t("forever")),
           cell("uses", code.max_uses ? `${Math.max(0, code.max_uses - code.uses)} / ${code.max_uses}` : t("unlimited")),
-          h("td", { class: "buttons" }, !fixed && [
+          h("td", { class: "buttons" },
             h("button", { class: "edit", onclick: () => codeForm(code) }, t("edit")),
             h("button", { class: "danger delete", onclick: () => confirmDialog(t("ask_delete", { name: code.name || code.pin_code }), t("remove"), true,
-              () => command({ pin_code: { user: code.id, user_enabled: false, pin_code: null } })) }, t("remove"))]));
+              () => command({ pin_code: { user: code.id, user_enabled: false, pin_code: null } }), shared && t("this_door")) }, t("remove"))));
       })))));
 }
 
@@ -507,6 +510,7 @@ function codeForm(code) {
     h("div", {}, h("div", { class: "pair" }, field("f_days", days, t("f_days_hint")), field("f_time", time)), until,
       h("p", { class: "hint" }, t("same_time", { zone: zone() }))),
     field("max_uses", h("input", { type: "number", name: "uses", min: 0, max: 65535, value: code?.max_uses || "" }), t("uses_hint")),
+    state.config.mqtt && h("p", { class: "hint this-door" }, t("this_door")),
     note, failure, h("div", { class: "actions" }, closeButton(), submit));
   const form = dialog.querySelector("form"), type = () => form.elements.type.value;
   let generated = !code, fromTouched = Boolean(code), daysTouched = Boolean(code);
@@ -688,10 +692,6 @@ function configForm(first) {
     }
     submit.disabled = false;
     if (result.ok) return leave(first, body);
-    if (result.error === "confirm_delete_codes") {
-      confirmDialog(t("ask_codes", { n: result.codes }), t("delete_codes"), true, async () => { await send({ ...body, delete_codes: true }); });
-      return;
-    }
     failure.hidden = false;
     failure.textContent = result.text ?? errorText(result.error);
   };

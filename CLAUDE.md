@@ -1,9 +1,9 @@
 # Smart door terminal
 
-ESP32 keypad terminal (ESPHome external component), managed on its own web page or over MQTT. With MQTT, codes are managed by
-the separate project `hass_key_manager` (usually in `../hass_key_manager`), which also owns the MQTT protocol. Read
-`docs/decisions.md` before changing behaviour. Before changing messages, read `docs/protocol.md` and the definition in the
-key manager; protocol changes start there.
+ESP32 keypad terminal (ESPHome external component), a standalone unit managed on its own web page and, optionally, over
+MQTT. With MQTT, codes are also managed by the separate project `hass_key_manager` (usually in `../hass_key_manager`), which
+also owns the MQTT protocol. Read `docs/decisions.md` before changing behaviour. Before changing messages, read
+`docs/protocol.md` and the definition in the key manager; protocol changes start there.
 
 ## Working on this project
 

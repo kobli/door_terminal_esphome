@@ -31,9 +31,16 @@ Failures are forgotten after a correct code or an hour without failures. Guest f
 
 A terminal whose relay type is not chosen yet answers `not_set_up` to `UNLOCK`.
 
+## Codes changed on the page
+
+The terminal supports `local_change`, `deleted` and `replaces`. It remembers up to 100 changes; then deleting fails on the page with
+`too_many_changes`, but deletions of codes that never got a final number are dropped before that. Changes are also remembered while
+MQTT is off. `replaces` together with a `user` that belongs to another code gives `id_in_use`.
+
 ## Log
 
-Records caused by the web page have the source `web`. Turning MQTT on deletes all codes; these records have the source `system`.
+Records caused by the web page have the source `web`. A command that only confirms a change or gives a code another number is not
+logged.
 
 Unconfirmed batches are repeated after 30 s, then at growing intervals up to 10 min.
 

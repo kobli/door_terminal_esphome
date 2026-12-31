@@ -38,7 +38,7 @@ struct Identity {
 class Terminal {
  public:
   Terminal(Host &host, KvStorage &kv, FlashRegion &flash, Capabilities caps, Identity identity)
-      : host_(host), kv_(kv), caps_(std::move(caps)), identity_(std::move(identity)), store_(kv, caps_), log_(flash) {}
+      : host_(host), kv_(kv), caps_(std::move(caps)), identity_(std::move(identity)), store_(kv, caps_), changes_(kv), log_(flash) {}
 
   void setup(uint64_t now_ms);
   void loop(uint64_t now_ms, const Clock &clock);
@@ -55,9 +55,14 @@ class Terminal {
 
   // Until the relay type is known the latch must not be driven, so the keypad and unlatching are off.
   void set_latch_enabled(bool enabled) { this->latch_enabled_ = enabled; }
-  bool clear_codes();
+  // Once, for codes of older firmware: those made on its page have numbers that Home Assistant may use for other codes.
+  // Without MQTT all codes count as made here, so they get temporary numbers. Call it after setup().
+  bool number_old_codes(bool mqtt);
   size_t code_count() const { return this->store_.count(); }
-  uint32_t free_code_id() const;
+  bool has_code(uint32_t id) const { return this->store_.find(id) != nullptr; }
+  uint32_t new_code_id() const { return this->changes_.new_id(); }
+  // Codes deleted on the page that Home Assistant does not know about yet
+  size_t open_deletions() const;
   std::vector<LogRecord> log_before(uint32_t before, size_t max) { return this->log_.read_before(before, max); }
   uint32_t oldest_log() const { return this->log_.oldest(); }
   void codes_to_json(JsonArray out, bool with_digits) const;
@@ -92,6 +97,7 @@ class Terminal {
 
   // protocol
   const char *set_code_(JsonObjectConst code, JsonObject result, Source source);
+  const char *delete_code_(uint32_t id, Source source);
   const char *set_settings_(JsonObjectConst settings, Source source);
   const char *set_state_(const char *state, Source source);
   void publish_(const std::string &suffix, const JsonDocument &doc, bool retain);
@@ -109,6 +115,7 @@ class Terminal {
   Identity identity_;
   Settings settings_;
   CodeStore store_;
+  ChangeStore changes_;
   LogStore log_;
   bool log_ok_{false};
 

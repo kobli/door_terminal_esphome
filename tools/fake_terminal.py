@@ -132,11 +132,14 @@ class WebDevice:
         self.ready.wait(5)
 
     def stop(self):
-        self.process.kill()
-        self.process.wait()
-        if self.client is not None:
+        if self.client is not None:  # first, because it tells the process that the connection is gone
+            if self.client.is_connected():
+                self.client.publish(self.topic + "/status", "offline", 1, True).wait_for_publish(2)
+                self.client.disconnect()
             self.client.loop_stop()
             self.client = None
+        self.process.kill()
+        self.process.wait()
 
     def restart(self, erase=False):
         self.stop()
@@ -166,6 +169,7 @@ class WebDevice:
 
     def connect(self, host, port):
         client = self.client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=f"sim-{self.topic}")
+        client.will_set(self.topic + "/status", "offline", 1, True)
 
         def connected(*_):
             client.subscribe([(self.topic + "/set", 1), (self.topic + "/get", 1)])

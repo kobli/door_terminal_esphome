@@ -562,10 +562,7 @@ struct WebRig : Rig, WebHost {
     config.load(kv);
     provisioning.begin(config, ms);
     boot();
-    if (config.clear_codes && t->clear_codes()) {
-      config.clear_codes = false;
-      config.save(kv);
-    }
+    t->number_old_codes(config.mqtt.enabled());
     t->set_latch_enabled(config.relay != Relay::UNKNOWN);
     api = std::make_unique<WebApi>(*this, kv, *t, config, provisioning, provisioning.hotspot());
   }
@@ -694,10 +691,10 @@ static void test_web_codes() {
   CHECK(r.post("command", R"({"pin_code":{"pin_code":"123456","name":"Again"}})") == "duplicate_pin");
   CHECK(r.post("command", R"({"pin_code":{"pin_code":"654321","name":"Ben"}})") == "");
   JsonDocument state = r.call("GET", "/api/state");
-  CHECK(state["codes_read_only"] == false && state["codes"].size() == 2);
-  CHECK(state["codes"][1]["id"] == 2 && state["codes"][1]["pin_code"] == "654321");
+  CHECK(state["codes"].size() == 2 && state["codes"][1]["pin_code"] == "654321");
+  const std::string anna = std::to_string(state["codes"][0]["id"].as<uint32_t>());
   CHECK(r.opens("654321#"));
-  CHECK(r.post("command", R"({"pin_code":{"user":1,"user_enabled":false,"pin_code":null}})") == "");
+  CHECK(r.post("command", "{\"pin_code\":{\"user\":" + anna + R"(,"user_enabled":false,"pin_code":null}})") == "");
   CHECK(!r.opens("123456#"));
   CHECK(r.post("command", R"({"log_ack":1})") == "unknown_command");
   CHECK(r.post("command", R"({"settings":{"unlatch_seconds":7}})") == "" && r.t->settings()[UNLATCH_SECONDS] == 7);
@@ -714,32 +711,211 @@ static void test_web_codes() {
   CHECK(log["records"][0]["event_type"] == "remote_unlatch" && log["records"][0]["source"] == "web");
 }
 
-static void test_web_one_manager() {
-  WebRig r;
-  r.setup();
-  CHECK(r.post("command", R"({"pin_code":{"pin_code":"123456","name":"Anna"}})") == "");
-  // Turning MQTT on deletes the codes, but only after a confirmation and at the next start
-  const std::string mqtt = R"("mqtt":{"host":"broker","username":"door","password":"broker-secret"})";
-  JsonDocument answer = r.call("POST", "/api/config", "{" + mqtt + "}");
-  CHECK(answer["error"] == "confirm_delete_codes" && answer["codes"] == 1 && !r.config.mqtt.enabled());
-  CHECK(r.post("config", "{" + mqtt + R"(,"delete_codes":true})") == "");
-  CHECK(r.t->code_count() == 1);
+// ---- Codes changed on the page while Home Assistant manages them too
+
+struct SyncRig : WebRig {
+  SyncRig() {
+    setup();
+    connect();
+  }
+  JsonDocument codes() {
+    host.sent.clear();
+    t->on_get(R"({"codes":true})", 14);
+    JsonDocument doc;
+    CHECK(!deserializeJson(doc, last("/codes")));
+    CHECK(last("/codes").find("pin_code") == std::string::npos);
+    return doc;
+  }
+  std::string page(const std::string &fields) { return post("command", "{\"pin_code\":{" + fields + "}}"); }
+  std::string remote(const std::string &fields) { return set("{\"pin_code\":{" + fields + "}}"); }
+  bool told() { return !last("/codes").empty(); }
+};
+
+static std::string num(JsonVariantConst value) { return std::to_string(value.as<uint32_t>()); }
+
+static void test_page_changes() {
+  SyncRig r;
+  CHECK(r.codes()["deleted"].is<JsonArray>() && r.codes()["deleted"].size() == 0);
+  CHECK(r.remote(R"("user":7,"pin_code":"777777","name":"Anna")").empty());
+  r.t->on_disconnect();
+  CHECK(r.page(R"("pin_code":"777777","name":"X")") == "duplicate_pin");
+  CHECK(r.page(R"("pin_code":"888888","name":"Ben","max_uses":3)").empty());
+  CHECK(r.page(R"("user":7,"pin_code":"777777","name":"Anna","mode":"replace")").empty());  // no change at all
+  r.connect();
+  JsonDocument list = r.codes();
+  CHECK(list["codes"].size() == 2 && list["codes"][0]["local_change"].isNull());
+  const std::string ben = num(list["codes"][1]["id"]), first = num(list["codes"][1]["local_change"]);
+  CHECK(list["codes"][1]["id"].as<uint32_t>() >= TEMPORARY_ID && first != "0");
+  CHECK(r.opens("888888#"));
+
+  // Commands that do not know the change are refused, and so are those that know an older one
+  CHECK(r.page("\"user\":" + ben + R"(,"pin_code":"888888","name":"Benjamin","max_uses":3)").empty());
+  const std::string second = num(r.codes()["codes"][1]["local_change"]);
+  CHECK(second != first);
+  const std::string rename = R"("user":8,"pin_code":"888888","name":"Benjamin","max_uses":3,"replaces":)" + ben;
+  CHECK(r.remote(rename) == "changed_locally" && r.remote(rename + ",\"local_change\":" + first) == "changed_locally");
+  CHECK(!r.told());
+  const size_t events = r.events().size();
+  CHECK(r.remote(rename + ",\"local_change\":" + second).empty() && r.told());
+  CHECK(r.events().size() == events);  // only the number changed
+  list = r.codes();
+  CHECK(list["codes"].size() == 2 && list["codes"][1]["id"] == 8 && list["codes"][1]["uses"] == 1);
+  CHECK(list["codes"][1]["local_change"].isNull());
+  CHECK(r.remote(rename + ",\"local_change\":" + second).empty() && !r.told());  // repeated
+  CHECK(r.page("\"user\":" + ben + R"(,"pin_code":"999999","name":"Old form")") == "no_such_code");
+  CHECK(r.page("\"user\":" + ben + R"(,"user_enabled":false,"pin_code":null)") == "no_such_code");
+  CHECK(r.remote(R"("user":7,"pin_code":"777777","name":"Anna","replaces":8)") == "id_in_use");
+
+  // Deletion
+  CHECK(r.page(R"("user":7,"user_enabled":false,"pin_code":null)").empty() && !r.opens("777777#"));
+  CHECK(r.call("GET", "/api/state")["open_deletions"] == 1);
   r.restart();
-  CHECK(r.t->code_count() == 0 && !r.config.clear_codes);
-  // Now the broker manages them; the page only shows them
-  r.t->on_connect();
-  CHECK(r.set(R"({"pin_code":{"user":7,"pin_code":"777777"}})").empty());
-  CHECK(r.post("command", R"({"pin_code":{"pin_code":"888888"}})") == "managed_by_mqtt");
-  CHECK(r.post("command", R"({"pin_code":{"user":7,"user_enabled":false,"pin_code":null}})") == "managed_by_mqtt");
-  CHECK(r.call("GET", "/api/state")["codes_read_only"] == true);
-  // Changing the broker keeps them, and so does turning MQTT off
-  CHECK(r.post("config", R"({"mqtt":{"host":"broker2","password":"broker-secret"}})") == "");
+  r.connect();
+  list = r.codes();
+  CHECK(list["deleted"].size() == 1 && list["deleted"][0]["id"] == 7 && list["deleted"][0]["name"] == "Anna");
+  const std::string gone = num(list["deleted"][0]["local_change"]);
+  CHECK(r.remote(R"("user":7,"pin_code":"777777","name":"Anna")") == "changed_locally" && !r.opens("777777#"));
+  CHECK(r.remote(R"("user":7,"user_enabled":false,"pin_code":null)") == "changed_locally");
+  CHECK(r.remote(R"("user":7,"user_enabled":false,"pin_code":null,"local_change":)" + gone).empty() && r.told());
+  CHECK(r.codes()["deleted"].size() == 0);
+  CHECK(r.remote(R"("user":7,"user_enabled":false,"pin_code":null)").empty() && !r.told());
+  CHECK(r.remote(R"("user":7,"pin_code":"777777","name":"Anna","replaces":"x")") == "bad_value");
+}
+
+static void test_mqtt_on_and_off() {
+  const std::string on = R"({"mqtt":{"host":"broker","username":"door","password":"broker-secret"}})";
+  SyncRig r;
+  // From Home Assistant, then without it, then with it again: like a long outage
+  CHECK(r.remote(R"("user":7,"pin_code":"777777","name":"Anna")").empty());
+  CHECK(r.remote(R"("user":8,"pin_code":"888888","name":"Ben")").empty());
+  CHECK(r.remote(R"("user":9,"pin_code":"999999","name":"Cyril")").empty());
+  CHECK(r.post("config", on) == "" && r.post("config", R"({"mqtt":null})") == "");
   r.restart();
-  CHECK(r.t->code_count() == 1);
-  CHECK(r.post("config", R"({"mqtt":null})") == "");
+  CHECK(r.page(R"("pin_code":"555555","name":"New")").empty());
+  CHECK(r.page(R"("user":8,"pin_code":"888888","name":"Benjamin")").empty());
+  CHECK(r.page(R"("user":9,"user_enabled":false,"pin_code":null)").empty());
+  CHECK(r.post("config", on) == "" && r.then == WebResponse::Then::RESTART);
   r.restart();
-  CHECK(r.t->code_count() == 1 && r.post("command", R"({"pin_code":{"pin_code":"888888"}})") == "");
-  CHECK(r.t->free_code_id() == 9);
+  r.connect();
+  JsonDocument list = r.codes();
+  CHECK(list["codes"].size() == 3 && list["deleted"].size() == 1 && list["deleted"][0]["id"] == 9);
+  CHECK(list["codes"][0]["id"] == 7 && list["codes"][0]["local_change"].isNull());
+  CHECK(list["codes"][1]["id"] == 8 && !list["codes"][1]["local_change"].isNull());
+  CHECK(list["codes"][2]["id"].as<uint32_t>() >= TEMPORARY_ID && !list["codes"][2]["local_change"].isNull());
+  CHECK(r.opens("777777#") && r.opens("888888#") && r.opens("555555#") && !r.opens("999999#"));
+  // Older firmware had stored that all codes should go
+  JsonDocument config;
+  CHECK(!deserializeJson(config, r.kv.data["config"]));
+  config["clear_codes"] = true;
+  r.kv.data["config"].clear();
+  serializeJson(config, r.kv.data["config"]);
+  r.restart();
+  CHECK(r.t->code_count() == 3);
+}
+
+static void test_codes_of_older_firmware() {
+  for (const bool mqtt : {false, true}) {
+    for (int writes = 0; writes < 12; writes++) {
+      SyncRig r;
+      for (int n = 1; n <= 3; n++)
+        CHECK(r.remote("\"user\":" + std::to_string(n) + ",\"max_uses\":5,\"pin_code\":\"12345" + std::to_string(n) + "\"").empty());
+      if (mqtt)
+        CHECK(r.post("config", R"({"mqtt":{"host":"broker"}})") == "");
+      CHECK(r.opens("123452#"));
+      r.kv.data.erase("numbered");
+      r.kv.writes_left = writes;
+      r.restart();
+      r.kv.writes_left = -1;
+      r.restart();
+      const std::string stored = r.kv.data["c00"];
+      r.restart();
+      CHECK(r.kv.data["c00"] == stored);  // only once
+      r.connect();
+      JsonDocument list = r.codes();
+      CHECK(list["codes"].size() == 3 && list["codes"][1]["uses"] == 1);
+      std::vector<uint32_t> ids;
+      for (JsonObject code : list["codes"].as<JsonArray>()) {
+        ids.push_back(code["id"]);
+        CHECK((code["id"].as<uint32_t>() >= TEMPORARY_ID) == !mqtt && code["local_change"].isNull() == mqtt);
+      }
+      std::sort(ids.begin(), ids.end());
+      CHECK(std::unique(ids.begin(), ids.end()) == ids.end());
+      CHECK(r.opens("123451#") && r.opens("123452#") && r.opens("123453#"));
+    }
+  }
+}
+
+static void test_full_change_list() {
+  SyncRig r;
+  auto pin = [](int n) { return std::to_string(100000 + n); };
+  for (int n = 1; n <= 50; n++)
+    CHECK(r.remote("\"user\":" + std::to_string(n) + ",\"pin_code\":\"" + pin(n) + "\"").empty());
+  auto remove = [&](const std::string &id) { return r.page("\"user\":" + id + R"(,"user_enabled":false,"pin_code":null)"); };
+  for (int n = 1; n <= 50; n++)
+    CHECK(remove(std::to_string(n)).empty());
+  // Codes made and deleted on the page, with nobody to confirm
+  for (int n = 0; n < 120; n++) {
+    CHECK(r.page("\"pin_code\":\"" + pin(500 + n) + "\"").empty());
+    CHECK(remove(num(r.codes()["codes"][0]["id"])).empty());
+  }
+  JsonDocument list = r.codes();
+  int kept = 0;
+  for (JsonObject item : list["deleted"].as<JsonArray>())
+    kept += item["id"].as<uint32_t>() <= 50;
+  CHECK(kept == 50 && list["deleted"].size() == ChangeStore::MAX);
+  // Only deletions that matter
+  for (int n = 101; n <= 150; n++) {
+    CHECK(r.remote("\"user\":" + std::to_string(n) + ",\"pin_code\":\"" + pin(n) + "\"").empty());
+    CHECK(remove(std::to_string(n)).empty());
+  }
+  CHECK(r.remote(R"("user":200,"pin_code":"654321")").empty());
+  CHECK(remove("200") == "too_many_changes" && r.opens("654321#"));
+}
+
+// Whatever was written when the power failed: codes stay usable, and every difference to before is reported.
+static void test_page_change_power_cut() {
+  const std::pair<const char *, bool> steps[] = {
+      {R"("pin_code":"555555","name":"New")", false}, {R"("user":7,"pin_code":"666666","name":"Edited")", false},
+      {R"("user":7,"user_enabled":false,"pin_code":null)", false},
+      {R"("user":9,"pin_code":"888888","name":"Ben","replaces":ID,"local_change":CHANGE)", true},
+      {R"("user":ID,"user_enabled":false,"pin_code":null,"local_change":CHANGE)", true}};
+  for (const auto &[step, remote] : steps) {
+    for (int writes = 0; writes < 6; writes++) {
+      SyncRig r;
+      CHECK(r.remote(R"("user":7,"pin_code":"777777","name":"Anna")").empty());
+      CHECK(r.page(R"("pin_code":"888888","name":"Ben")").empty());
+      JsonDocument before = r.codes();
+      std::string command = step;
+      for (const auto &[from, key] : {std::pair{"ID", "id"}, std::pair{"CHANGE", "local_change"}}) {
+        const size_t at = command.find(from);
+        if (at != std::string::npos)
+          command.replace(at, strlen(from), num(before["codes"][1][key]));
+      }
+      r.kv.writes_left = writes;
+      const std::string error = remote ? r.remote(command) : r.page(command);
+      const bool finished = r.kv.writes_left != 0;
+      r.kv.writes_left = -1;
+      r.restart();
+      r.connect();
+      JsonDocument after = r.codes();
+      if (finished)
+        CHECK(error.empty());
+      std::vector<uint32_t> ids;
+      for (JsonObject code : after["codes"].as<JsonArray>()) {
+        ids.push_back(code["id"]);
+        const bool known = code["id"] == 7 && code["name"] == "Anna";
+        CHECK(known || code["id"] == 9 || !code["local_change"].isNull());
+      }
+      auto has = [&](uint32_t id) { return std::find(ids.begin(), ids.end(), id) != ids.end(); };
+      for (JsonObject gone : after["deleted"].as<JsonArray>())
+        CHECK(!has(gone["id"]));
+      CHECK(has(7) || after["deleted"].size() == 1);
+      if (error.empty() && command.find("user\":7,\"user_enabled") != std::string::npos)
+        CHECK(!has(7));
+      if (!remote || command.find("replaces") != std::string::npos)
+        CHECK(r.opens("888888#"));
+    }
+  }
 }
 
 static void test_no_relay_no_latch() {
@@ -875,7 +1051,9 @@ int main() {
       {"backlight", test_backlight}, {"log ring", test_log_ring}, {"log power cut", test_log_power_cut},
       {"log delivery", test_log_delivery}, {"no digits leak", test_no_digits_leak}, {"bad input", test_bad_input},
       {"discovery", test_discovery}, {"web setup", test_web_setup}, {"web config rules", test_web_config_rules},
-      {"MQTT name", test_mqtt_name}, {"web codes", test_web_codes}, {"one manager", test_web_one_manager}, {"no relay, no latch", test_no_relay_no_latch},
+      {"MQTT name", test_mqtt_name}, {"web codes", test_web_codes}, {"page changes", test_page_changes}, {"MQTT on and off", test_mqtt_on_and_off},
+      {"codes of older firmware", test_codes_of_older_firmware}, {"full change list", test_full_change_list},
+      {"page change, power cut", test_page_change_power_cut}, {"no relay, no latch", test_no_relay_no_latch},
       {"log pages", test_log_pages}, {"hotspot", test_hotspot}, {"button", test_button},
       {"board LED", test_board_led}};
   for (const auto &[name, run] : tests) {

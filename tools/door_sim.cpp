@@ -167,10 +167,7 @@ int main(int argc, char **argv) {
   };
   terminal.setup(now_ms());
   if (web) {
-    if (config.clear_codes && terminal.clear_codes()) {
-      config.clear_codes = false;
-      config.save(kv);
-    }
+    terminal.number_old_codes(config.mqtt.enabled());
     terminal.set_latch_enabled(config.relay != doorcore::Relay::UNKNOWN);
     std::cout << "M\t" << (config.mqtt.enabled() ? config.mqtt.host : "-") << '\t' << config.mqtt.port << '\t'
               << provisioning.hotspot() << '\t' << config.password << '\t' << identity.topic << std::endl;

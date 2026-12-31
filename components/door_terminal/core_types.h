@@ -11,6 +11,8 @@ constexpr size_t MAX_CODES = 50;
 constexpr size_t MIN_PIN = 4;
 constexpr size_t MAX_PIN = 12;
 constexpr size_t MAX_NAME = 39;  // bytes, not characters
+// Codes made on the page get numbers from here on until Home Assistant assigns the final one.
+constexpr uint32_t TEMPORARY_ID = 0x80000000;
 
 enum class CodeType : uint8_t { RESIDENT = 0, GUEST = 1 };
 

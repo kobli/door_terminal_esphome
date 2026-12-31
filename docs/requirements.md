@@ -18,7 +18,8 @@
 - Works without Home Assistant: codes, log, unlatching, settings, network, updates, installation note. English and Czech.
 - A new terminal opens a hotspot with the setup form, then joins the Wi-Fi on its own.
 - Factory reset on the page and with the BOOT button; the button also opens the hotspot again.
-- Without MQTT the page manages the codes, with MQTT only Home Assistant does.
+- The page always manages the codes of its door, with or without MQTT. With MQTT, changes are synced with Home Assistant, also after an
+  outage.
 
 ## Codes
 

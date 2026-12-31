@@ -116,10 +116,7 @@ void DoorTerminal::setup() {
       std::make_unique<doorcore::Terminal>(*this, this->nvs_, this->log_partition_, this->caps_, this->identity_);
   this->terminal_->setup(millis_64());
   this->terminal_->set_latch_enabled(this->latch_ready_);
-  if (this->config_.clear_codes && this->terminal_->clear_codes()) {
-    this->config_.clear_codes = false;
-    this->config_.save(this->nvs_);
-  }
+  this->terminal_->number_old_codes(this->config_.mqtt.enabled());
   this->api_ = std::make_unique<doorcore::WebApi>(*this, this->nvs_, *this->terminal_, this->config_, this->provisioning_,
                                                   this->provisioning_.hotspot());
   this->web_->prepare(this->api_.get(), &this->nvs_, this->config_, this->network_name_, this->provisioning_.hotspot());
@@ -129,8 +126,7 @@ void DoorTerminal::setup() {
   });
 
   this->keypad_->add_on_key_callback([this](uint8_t key) { this->terminal_->key(static_cast<char>(key)); });
-  // Codes that Home Assistant has not replaced yet must not reach the broker, so MQTT waits for the deletion.
-  if (this->config_.mqtt.enabled() && !this->config_.clear_codes && !this->provisioning_.hotspot())
+  if (this->config_.mqtt.enabled() && !this->provisioning_.hotspot())
     this->start_mqtt_();
 }
 

@@ -116,6 +116,12 @@ static bool read_optional(JsonVariantConst value, uint32_t max, uint32_t &out) {
   return true;
 }
 
+// Everything but the number
+static bool same_content(const Code &a, const Code &b) {
+  return a.valid_from == b.valid_from && a.valid_until == b.valid_until && a.max_uses == b.max_uses && a.uses == b.uses &&
+         a.type == b.type && a.enabled == b.enabled && strcmp(a.pin, b.pin) == 0 && strcmp(a.name, b.name) == 0;
+}
+
 const char *Terminal::set_code_(JsonObjectConst in, JsonObject result, Source source) {
   if (!in["user"].is<uint32_t>() || in["user"].as<uint32_t>() == 0)
     return "bad_id";
@@ -123,20 +129,21 @@ const char *Terminal::set_code_(JsonObjectConst in, JsonObject result, Source so
   code.id = in["user"];
   result["id"] = code.id;
 
-  const bool enabled = in["user_enabled"] | true;
-  if (in["pin_code"].isNull()) {
-    if (enabled)
-      return "pin_missing";
-    const Code *found = this->store_.find(code.id);
-    if (found == nullptr)
-      return nullptr;
-    const Code old = *found;
-    if (!this->store_.remove(code.id))
-      return "storage_error";
-    this->log_event_(Event::CODE_DELETED, source, &old);
-    this->publish_codes_();
-    return nullptr;
+  uint32_t replaces, confirmed;
+  if (!read_optional(in["replaces"], UINT32_MAX, replaces) || !read_optional(in["local_change"], UINT32_MAX, confirmed))
+    return "bad_value";
+  if (source == Source::REMOTE) {
+    // Sent before the sender knew what was changed on the page.
+    for (uint32_t id : {code.id, replaces}) {
+      const uint32_t change = this->changes_.number(id);
+      if (change != 0 && change != confirmed)
+        return "changed_locally";
+    }
   }
+
+  const bool enabled = in["user_enabled"] | true;
+  if (in["pin_code"].isNull())
+    return enabled ? "pin_missing" : this->delete_code_(code.id, source);
   const char *pin = in["pin_code"].as<const char *>();
   if (pin == nullptr)
     return "bad_pin";  // a number would lose leading zeros
@@ -173,14 +180,59 @@ const char *Terminal::set_code_(JsonObjectConst in, JsonObject result, Source so
     if (!create_only && in["mode"] != "replace")
       return "bad_mode";
   }
+  const bool open = this->changes_.find(code.id) != nullptr || this->changes_.find(replaces) != nullptr;
+  const Code *old = this->store_.find(replaces);
+  if (old == nullptr)
+    old = this->store_.find(code.id);
   // Changing a code's name or dates must not refill a used-up code; a new PIN starts from zero.
-  if (const Code *old = this->store_.find(code.id)) {
-    if (strcmp(old->pin, code.pin) == 0)
-      code.uses = old->uses;
-  }
-  if (const char *error = this->store_.put(code, create_only, this->settings_))
+  if (old != nullptr && strcmp(old->pin, code.pin) == 0)
+    code.uses = old->uses;
+  const bool changed = old == nullptr || !same_content(*old, code);
+  const bool same_number = old != nullptr && old->id == code.id;
+  if (const char *error = this->store_.check(code, create_only, this->settings_, replaces))
     return error;
-  this->log_event_(Event::CODE_SAVED, source, &code);
+  if (!changed && same_number && (source == Source::WEB || !open))
+    return nullptr;  // e.g. repeated because the answer got lost; nothing to store or to tell
+  if (source == Source::WEB) {
+    if (const char *error = this->changes_.record(code.id, false, code.name))
+      return error;
+  } else {
+    // A begun deletion would be finished at the next start and take the new code with it.
+    const ChangeStore::Change *change = this->changes_.find(code.id);
+    if (change != nullptr && change->deleted && !this->changes_.confirm(code.id))
+      return "storage_error";
+  }
+  if (changed || !same_number) {
+    if (const char *error = this->store_.put(code, create_only, this->settings_, replaces)) {
+      if (!this->has_code(code.id))
+        this->changes_.confirm(code.id);
+      return error;
+    }
+  }
+  if (source == Source::REMOTE && (!this->changes_.confirm(code.id) || !this->changes_.confirm(replaces)))
+    return "storage_error";
+  if (changed)
+    this->log_event_(Event::CODE_SAVED, source, &code);
+  this->publish_codes_();
+  return nullptr;
+}
+
+const char *Terminal::delete_code_(uint32_t id, Source source) {
+  const Code *found = this->store_.find(id);
+  if (found == nullptr && this->changes_.find(id) == nullptr)
+    return nullptr;
+  if (found != nullptr) {
+    const Code old = *found;
+    if (source == Source::WEB) {
+      if (const char *error = this->changes_.record(id, true, old.name))
+        return error;
+    }
+    if (!this->store_.remove(id))
+      return "storage_error";
+    this->log_event_(Event::CODE_DELETED, source, &old);
+  }
+  if (source == Source::REMOTE && !this->changes_.confirm(id))
+    return "storage_error";
   this->publish_codes_();
   return nullptr;
 }
@@ -307,6 +359,8 @@ void Terminal::codes_to_json(JsonArray list, bool with_digits) const {
       out["max_uses"] = code.max_uses;
       out["uses"] = code.uses;
     }
+    if (const uint32_t change = this->changes_.number(code.id))
+      out["local_change"] = change;
     if (with_digits)
       out["pin_code"] = std::string(code.pin);
   }
@@ -316,32 +370,41 @@ void Terminal::publish_codes_() {
   JsonDocument doc;
   doc["max_codes"] = MAX_CODES;
   this->codes_to_json(doc["codes"].to<JsonArray>(), false);  // retained, so never with digits
+  JsonArray deleted = doc["deleted"].to<JsonArray>();
+  for (size_t i = 0; i < ChangeStore::MAX; i++) {
+    const auto &change = this->changes_.entry(i);
+    if (change.id == 0 || !change.deleted || this->has_code(change.id))  // not deleted yet if the flash failed
+      continue;
+    JsonObject out = deleted.add<JsonObject>();
+    out["id"] = change.id;
+    out["name"] = this->changes_.deleted_name(i);
+    out["local_change"] = change.change;
+  }
   this->publish_("/codes", doc, true);
 }
 
-uint32_t Terminal::free_code_id() const {
-  uint32_t highest = 0;
-  for (size_t i = 0; i < MAX_CODES; i++)
-    highest = std::max(highest, this->store_.entry(i).id);
-  if (highest != UINT32_MAX)
-    return highest + 1;
-  uint32_t id = 1;
-  while (this->store_.find(id) != nullptr)
-    id++;
-  return id;
+size_t Terminal::open_deletions() const {
+  size_t count = 0;
+  for (size_t i = 0; i < ChangeStore::MAX; i++)
+    count += this->changes_.entry(i).id != 0 && this->changes_.entry(i).deleted;
+  return count;
 }
 
-bool Terminal::clear_codes() {
-  for (size_t i = 0; i < MAX_CODES; i++) {
+bool Terminal::number_old_codes(bool mqtt) {
+  static const char *const DONE_KEY = "numbered";
+  uint8_t done = 0;
+  if (this->kv_.load(DONE_KEY, &done, sizeof(done)) == sizeof(done))
+    return true;
+  for (size_t i = 0; i < MAX_CODES && !mqtt; i++) {
     const Code code = this->store_.entry(i);
-    if (code.id == 0)
+    if (code.id == 0 || code.id >= TEMPORARY_ID)
       continue;
-    if (!this->store_.remove(code.id))
-      return false;
-    this->log_event_(Event::CODE_DELETED, Source::SYSTEM, &code);
+    const uint32_t id = this->changes_.new_id();
+    if (this->changes_.record(id, false, code.name) != nullptr || !this->store_.renumber(code.id, id))
+      return false;  // continues at the next start
   }
-  this->publish_codes_();
-  return true;
+  done = 1;
+  return this->kv_.save(DONE_KEY, &done, sizeof(done));
 }
 
 void Terminal::settings_to_json(JsonObject out) const {

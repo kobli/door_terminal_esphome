@@ -11,6 +11,8 @@
 struct FakeKv : doorcore::KvStorage {
   std::map<std::string, std::string> data;
   bool broken{false};
+  int writes_left{-1};  // >= 0: the power fails after this many writes
+  bool fails() { return broken || writes_left == 0 || (writes_left > 0 && writes_left-- == 0); }
   size_t load(const char *key, void *out, size_t max_len) override {
     auto it = data.find(key);
     if (it == data.end() || it->second.size() > max_len)
@@ -19,13 +21,13 @@ struct FakeKv : doorcore::KvStorage {
     return it->second.size();
   }
   bool save(const char *key, const void *in, size_t len) override {
-    if (broken)
+    if (fails())
       return false;
     data[key].assign(static_cast<const char *>(in), len);
     return true;
   }
   bool erase(const char *key) override {
-    if (broken)
+    if (fails())
       return false;
     data.erase(key);
     return true;
