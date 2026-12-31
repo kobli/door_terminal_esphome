@@ -7,7 +7,9 @@
 - [ ] Commit address: compare with https://github.com/settings/emails before the first push
 - [x] Bench test with a wire and LEDs, see [bench-test.md](bench-test.md)
 - [ ] Bench test 18: time-limited code without a known time, skipped on the board (covered by the unit tests)
-- [ ] Bench test with the real keypad: order of its wires, bouncing, cable
+- [ ] Bench test with the real keypad: bouncing, cable, and whether the wires match [wiring.pdf](wiring.pdf). Their order comes
+      from the datasheet and notes of 2020
+- [ ] Keypad backlight: find its two wires (colours not recorded), confirm the proposed 10 Ω / 1 W at 5 V by measuring
 - [ ] Replace the old Home Assistant package with the integration from `hass_key_manager`; its `docs/usage.md` describes how
 - [ ] Run the key manager's `check_lock.py` against the real board (the simulator passed)
 - [x] Board: pin labels confirmed with the wire test

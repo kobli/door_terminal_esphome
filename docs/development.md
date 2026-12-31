@@ -32,6 +32,14 @@ starts like a new terminal. The page is one file, `components/door_terminal/web/
 After changing messages, also run `tools/check_lock.py` from `hass_key_manager` against the simulator. It is the common check
 for all locks.
 
+## Wiring sheet
+
+After changing pins or `docs/wiring.html`, make the PDF again. It must stay at two pages:
+
+```sh
+chromium --headless --no-pdf-header-footer --print-to-pdf=docs/wiring.pdf docs/wiring.html
+```
+
 ## Real board
 
 ```sh

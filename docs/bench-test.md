@@ -6,6 +6,8 @@ Wiring and tests on a breadboard, before anything is connected to a door. Use te
 
 Unplug the USB cable before changing any wiring. Do not connect a relay, a latch or a keypad's own backlight yet.
 
+The board seen from its pin side and the wire colours of the keypads: [wiring.pdf](wiring.pdf) ([HTML](wiring.html)).
+
 | Function | Board pin | Connect to |
 |---|---|---|
 | Row 1 (1 2 3) | RX2 (GPIO16) | Keypad row 1 |

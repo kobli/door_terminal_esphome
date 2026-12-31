@@ -17,6 +17,9 @@ The ready-made firmware uses these pins; its web page lists them too. For other 
 
 Avoid: 6-11 (flash), 1 and 3 (USB, RX0/TX0), 0, 2, 5, 12 and 15 (affect booting), 34-39 (input only, no pull-ups).
 
+Where the pins are on the back of the board, the wire colours of the keypads, and the circuits for backlight and latch:
+[wiring.pdf](wiring.pdf), to print (made from [wiring.html](wiring.html)).
+
 ## Testing
 
 Breadboard wiring and a test checklist: [bench-test.md](bench-test.md). The first tests need only the board and a piece of
