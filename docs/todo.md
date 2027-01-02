@@ -9,6 +9,11 @@
 - [ ] Bench test 18: time-limited code without a known time, skipped on the board (covered by the unit tests)
 - [ ] Bench test with the real keypad: bouncing, cable, and whether the wires match [wiring.pdf](wiring.pdf). Their order comes
       from the datasheet and notes of 2020
+- [x] Real keypad on the 3-4 m cable of door 1 works with the own scanner, see [decisions.md](decisions.md)
+- [ ] Keypad again with the latch connected: does switching it cause false or lost keys?
+- [ ] Web test `test_system` fails at the factory reset, also before the own scanner. Probably it reads the state before the
+      simulated terminal has restarted
+- [ ] One key that sticks silences the whole keypad without any sign. Should the terminal notice and raise an alert?
 - [ ] Keypad backlight: find its two wires (colours not recorded), confirm the proposed 10 Ω / 1 W at 5 V by measuring
 - [ ] Replace the old Home Assistant package with the integration from `hass_key_manager`; its `docs/usage.md` describes how
 - [ ] Run the key manager's `check_lock.py` against the real board (the simulator passed)

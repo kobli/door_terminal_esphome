@@ -1,4 +1,5 @@
 #include "core_button.h"
+#include "core_keypad.h"
 #include "core_web.h"
 #include "fakes.h"
 
@@ -1021,6 +1022,47 @@ static void test_button() {
   CHECK(hold(100) == Action::NONE && button.pending() == Action::NONE);
 }
 
+static void test_keypad() {
+  KeyScanner scanner;
+  uint64_t ms = 0;
+  // Scans every 10 ms for a time; returns the reported keys
+  auto scan = [&](uint32_t duration, uint32_t closed) {
+    std::vector<int> keys;
+    for (const uint64_t end = ms + duration; ms < end; ms += 10) {
+      const int key = scanner.update(ms, closed);
+      if (key != KeyScanner::NONE)
+        keys.push_back(key);
+    }
+    return keys;
+  };
+  using Keys = std::vector<int>;
+  const Keys none;
+  auto bit = [](int key) { return uint32_t{1} << key; };
+  CHECK(scan(100, 0) == none);
+  for (int key = 0; key < 12; key++) {
+    CHECK(scan(1000, bit(key)) == Keys{key});  // once, however long it is held
+    CHECK(scan(50, 0) == none);
+  }
+  CHECK(scan(50, bit(3)) == Keys{3} && scan(50, 0) == none && scan(50, bit(3)) == Keys{3});  // the same key twice
+  CHECK(scan(50, 0) == none);
+  // Bouncing while pressing and releasing
+  for (int i = 0; i < 5; i++)
+    CHECK(scan(10, bit(5)) == none && scan(10, 0) == none);
+  CHECK(scan(50, bit(5)) == Keys{5});
+  for (int i = 0; i < 5; i++)
+    CHECK(scan(10, 0) == none && scan(10, bit(5)) == none);
+  CHECK(scan(50, 0) == none);
+  // A phantom contact shorter than the debounce time, alone and next to a held key
+  CHECK(scan(20, bit(6)) == none && scan(50, 0) == none);
+  CHECK(scan(50, bit(1)) == Keys{1} && scan(10, bit(1) | bit(6)) == none && scan(50, bit(1)) == none);
+  CHECK(scan(50, 0) == none);
+  // Two keys at once: nothing until one is left
+  CHECK(scan(200, bit(0) | bit(1)) == none && scan(50, bit(1)) == Keys{1} && scan(50, 0) == none);
+  // The next key before the first is released
+  CHECK(scan(50, bit(0)) == Keys{0} && scan(50, bit(0) | bit(4)) == none && scan(50, bit(4)) == Keys{4});
+  CHECK(scan(50, 0) == none);
+}
+
 static void test_board_led() {
   using Action = HoldButton::Action;
   // Number of flashes and lit time within 2 s
@@ -1054,7 +1096,7 @@ int main() {
       {"MQTT name", test_mqtt_name}, {"web codes", test_web_codes}, {"page changes", test_page_changes}, {"MQTT on and off", test_mqtt_on_and_off},
       {"codes of older firmware", test_codes_of_older_firmware}, {"full change list", test_full_change_list},
       {"page change, power cut", test_page_change_power_cut}, {"no relay, no latch", test_no_relay_no_latch},
-      {"log pages", test_log_pages}, {"hotspot", test_hotspot}, {"button", test_button},
+      {"log pages", test_log_pages}, {"hotspot", test_hotspot}, {"button", test_button}, {"keypad", test_keypad},
       {"board LED", test_board_led}};
   for (const auto &[name, run] : tests) {
     const int before = failures;

@@ -37,8 +37,9 @@ wire: connecting a row pin with a column pin is a key press.
 - Logic-level N-channel MOSFET for the backlight, with a 100 Ω gate resistor.
 - Two 10 kΩ resistors from D26 and D27 to GND. They keep latch and backlight off while the board starts.
 - Flyback diode across a DC latch (1N4007), at the latch.
-- ESD protection for the keypad cable (TVS diode array), and 4.7 kΩ pull-ups from the columns to 3.3 V if the cable is
-  longer than about a metre.
+- ESD protection for the keypad cable (TVS diode array).
+- Optional: 4.7 kΩ pull-ups from the columns to 3.3 V, if the cable is much longer than 4 m or keys are misread when the
+  latch switches. The firmware is made to work without them.
 - 12 V supply with battery backup, sized for the latch, and a 12→5 V converter for the board.
 
 A relay module that switches on a LOW signal needs a pull-**up** to 3.3 V on D26 instead of the pull-down, and *Switches on

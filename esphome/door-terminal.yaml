@@ -32,7 +32,6 @@ external_components:
 logger:
   level: DEBUG
   logs:
-    matrix_keypad: INFO       # its debug log contains every pressed digit
     wifi: INFO                # its config log contains the password of the hotspot
 
 wifi:
@@ -56,20 +55,6 @@ time:
     id: door_clock
     timezone: UTC             # replaced by the one from the page
 
-matrix_keypad:
-  id: keypad
-  rows:
-    - pin: ${pin_row_1}
-    - pin: ${pin_row_2}
-    - pin: ${pin_row_3}
-    - pin: ${pin_row_4}
-  columns:
-    - pin: ${pin_col_1}
-    - pin: ${pin_col_2}
-    - pin: ${pin_col_3}
-  keys: "123456789*0#"
-  debounce_time: 20         # milliseconds
-
 output:
   - platform: ledc
     id: backlight
@@ -77,7 +62,18 @@ output:
     frequency: 1000Hz
 
 door_terminal:
-  keypad_id: keypad
+  keypad:
+    rows:
+      - ${pin_row_1}
+      - ${pin_row_2}
+      - ${pin_row_3}
+      - ${pin_row_4}
+    columns:
+      - ${pin_col_1}
+      - ${pin_col_2}
+      - ${pin_col_3}
+    keys: "123456789*0#"      # row by row
+    debounce_time: 20ms
   time_id: door_clock
   latch_pin: ${pin_latch}
   button_pin:

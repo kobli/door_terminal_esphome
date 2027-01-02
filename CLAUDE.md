@@ -29,7 +29,8 @@ here need no other project.
 
 ## Rules that must hold
 
-- Entered digits never go to logs, events or retained topics. ESPHome's `matrix_keypad` logs keys at DEBUG level.
+- Entered digits never go to logs, events or retained topics. The keypad scanner in `door_terminal.cpp` never
+  logs keys. Do not use ESPHome's `matrix_keypad`: it logs them and misreads long cables.
 - The latch is never on without its hardware timer, and its pin is never driven before the relay type is chosen.
 - Without a page password only the setup is available. Answers never contain passwords.
 - The page sets texts from people and devices as text, never as HTML.

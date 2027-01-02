@@ -3,10 +3,10 @@
 
 #include "core_button.h"
 #include "core_config.h"
+#include "core_keypad.h"
 #include "core_terminal.h"
 #include "door_web.h"
 
-#include "esphome/components/key_provider/key_provider.h"
 #include "esphome/components/mqtt/mqtt_client.h"
 #include "esphome/components/output/float_output.h"
 #include "esphome/components/time/real_time_clock.h"
@@ -18,6 +18,7 @@
 #include <esp_timer.h>
 #include <memory>
 #include <nvs.h>
+#include <vector>
 
 namespace esphome::door_terminal {
 
@@ -52,7 +53,10 @@ class DoorTerminal final : public Component, public doorcore::Host, public doorc
   float get_setup_priority() const override { return setup_priority::DATA; }
   void on_shutdown() override;
 
-  void set_keypad(key_provider::KeyProvider *keypad) { this->keypad_ = keypad; }
+  void add_keypad_row(InternalGPIOPin *pin) { this->row_pins_.push_back(pin); }
+  void add_keypad_column(InternalGPIOPin *pin) { this->column_pins_.push_back(pin); }
+  void set_keypad_keys(const char *keys) { this->keypad_keys_ = keys; }
+  void set_keypad_debounce(uint32_t ms) { this->key_scanner_.set_debounce(ms); }
   void set_time(time::RealTimeClock *time) { this->time_ = time; }
   void set_latch_pin(InternalGPIOPin *pin) { this->latch_pin_ = pin; }
   void set_button_pin(InternalGPIOPin *pin) { this->button_pin_ = pin; }
@@ -81,13 +85,18 @@ class DoorTerminal final : public Component, public doorcore::Host, public doorc
 
   void start_network_();
   void start_mqtt_();
+  void setup_keypad_();
+  void scan_keypad_();
   void check_button_();
   void restart_soon_() { this->restart_at_ = millis_64() + 1500; }  // time for the answer to get out
   void factory_reset_();
 
   bool send_(Outgoing &&message);
 
-  key_provider::KeyProvider *keypad_{nullptr};
+  std::vector<InternalGPIOPin *> row_pins_, column_pins_;
+  const char *keypad_keys_{""};  // row by row
+  doorcore::KeyScanner key_scanner_;
+  uint64_t next_scan_{0};
   time::RealTimeClock *time_{nullptr};
   InternalGPIOPin *latch_pin_{nullptr};
   InternalGPIOPin *button_pin_{nullptr};

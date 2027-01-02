@@ -6,7 +6,7 @@ from pathlib import Path
 
 from esphome import pins
 import esphome.codegen as cg
-from esphome.components import esp32, key_provider, output, socket, time, web_server_base, web_server_idf
+from esphome.components import esp32, output, socket, time, web_server_base, web_server_idf
 from esphome.components.web_server_base import CONF_WEB_SERVER_BASE_ID
 import esphome.config_validation as cv
 from esphome.const import CONF_ID, CONF_TIME_ID
@@ -14,9 +14,12 @@ from esphome.core import CORE
 import esphome.final_validate as fv
 
 DEPENDENCIES = ["esp32", "mqtt", "wifi"]
-AUTO_LOAD = ["json", "key_provider", "output", "socket", "web_server_base"]
+AUTO_LOAD = ["json", "output", "socket", "web_server_base"]
 
-CONF_KEYPAD_ID = "keypad_id"
+CONF_KEYPAD = "keypad"
+CONF_ROWS = "rows"
+CONF_COLUMNS = "columns"
+CONF_DEBOUNCE_TIME = "debounce_time"
 CONF_LATCH_PIN = "latch_pin"
 CONF_BACKLIGHT = "backlight"
 CONF_KEYS = "keys"
@@ -42,6 +45,32 @@ def _digits(value):
     return value
 
 
+def _keypad(config):
+    keys, count = config[CONF_KEYS], len(config[CONF_ROWS]) * len(config[CONF_COLUMNS])
+    if len(keys) != count or len(set(keys)) != count:
+        raise cv.Invalid(f"keys: {count} different ones are needed, row by row", path=[CONF_KEYS])
+    if count > 32:
+        raise cv.Invalid("At most 32 keys are possible")
+    if any(pin["inverted"] for pin in config[CONF_ROWS] + config[CONF_COLUMNS]):
+        raise cv.Invalid("Keypad pins cannot be inverted")
+    return config
+
+
+KEYPAD_SCHEMA = cv.All(
+    cv.Schema(
+        {
+            cv.Required(CONF_ROWS): cv.All(cv.ensure_list(pins.internal_gpio_output_pin_schema), cv.Length(min=1)),
+            cv.Required(CONF_COLUMNS): cv.All(
+                cv.ensure_list(pins.internal_gpio_input_pullup_pin_schema), cv.Length(min=1)
+            ),
+            cv.Required(CONF_KEYS): cv.string_strict,
+            cv.Optional(CONF_DEBOUNCE_TIME, default="20ms"): cv.positive_time_period_milliseconds,
+        }
+    ),
+    _keypad,
+)
+
+
 def _log_records(value):
     value = cv.positive_int(value)
     if value % RECORDS_PER_SECTOR or value < 2 * RECORDS_PER_SECTOR:
@@ -60,7 +89,7 @@ CONFIG_SCHEMA = cv.All(
     cv.Schema(
         {
             cv.GenerateID(): cv.declare_id(DoorTerminal),
-            cv.Required(CONF_KEYPAD_ID): cv.use_id(key_provider.KeyProvider),
+            cv.Required(CONF_KEYPAD): KEYPAD_SCHEMA,
             cv.Required(CONF_TIME_ID): cv.use_id(time.RealTimeClock),
             cv.GenerateID(CONF_WEB_ID): cv.declare_id(DoorWeb),
             cv.GenerateID(CONF_WEB_SERVER_BASE_ID): cv.use_id(web_server_base.WebServerBase),
@@ -100,16 +129,10 @@ def _final_validate(config):
             raise cv.Invalid(f"{other}: remove it, it would offer access past the login of the web page")
     if config[CONF_LATCH_PIN]["inverted"]:
         raise cv.Invalid("latch_pin: remove 'inverted', the type of the relay is chosen on the web page")
-    # The keypad component writes every pressed key to the debug log, which would reveal codes.
     if full["mqtt"].get("log_topic"):
         raise cv.Invalid("mqtt: set 'log_topic: null', logs must not be sent over MQTT")
     logger = full.get("logger")
     if logger is not None:
-        level = logger.get("logs", {}).get("matrix_keypad", logger["level"])
-        if level not in ("NONE", "ERROR", "WARN", "INFO"):
-            raise cv.Invalid(
-                "logger: set 'logs: {matrix_keypad: INFO}', the debug log would contain the codes"
-            )
         if logger.get("logs", {}).get("wifi", logger["level"]) not in ("NONE", "ERROR", "WARN", "INFO"):
             raise cv.Invalid("logger: set 'logs: {wifi: INFO}', a higher level shows the password of the hotspot")
     return config
@@ -136,15 +159,13 @@ def _pins(config, full):
     def pin(conf, **extra):
         return {"gpio": conf["number"], "label": LABELS.get(conf["number"], f"D{conf['number']}")} | extra
 
-    result = {"latch": pin(config[CONF_LATCH_PIN])}
-    keypads = full.get("matrix_keypad", [])
-    for pad in keypads if isinstance(keypads, list) else [keypads]:
-        if pad[CONF_ID] == config[CONF_KEYPAD_ID]:
-            keys, width = pad.get("keys", ""), len(pad["columns"])
-            result["rows"] = [pin(r["pin"], keys=keys[i * width : (i + 1) * width]) for i, r in enumerate(pad["rows"])]
-            result["columns"] = [pin(c["pin"], keys=keys[i::width]) for i, c in enumerate(pad["columns"])]
-    result.setdefault("rows", [])
-    result.setdefault("columns", [])
+    pad = config[CONF_KEYPAD]
+    keys, width = pad[CONF_KEYS], len(pad[CONF_COLUMNS])
+    result = {
+        "latch": pin(config[CONF_LATCH_PIN]),
+        "rows": [pin(row, keys=keys[i * width : (i + 1) * width]) for i, row in enumerate(pad[CONF_ROWS])],
+        "columns": [pin(column, keys=keys[i::width]) for i, column in enumerate(pad[CONF_COLUMNS])],
+    }
     for out in full.get("output", []):
         if out[CONF_ID] == config.get(CONF_BACKLIGHT) and "pin" in out:
             result["backlight"] = pin(out["pin"])
@@ -156,7 +177,13 @@ async def to_code(config):
 
     var = cg.new_Pvariable(config[CONF_ID])
     await cg.register_component(var, config)
-    cg.add(var.set_keypad(await cg.get_variable(config[CONF_KEYPAD_ID])))
+    keypad = config[CONF_KEYPAD]
+    for row in keypad[CONF_ROWS]:
+        cg.add(var.add_keypad_row(await cg.gpio_pin_expression(row)))
+    for column in keypad[CONF_COLUMNS]:
+        cg.add(var.add_keypad_column(await cg.gpio_pin_expression(column)))
+    cg.add(var.set_keypad_keys(keypad[CONF_KEYS]))
+    cg.add(var.set_keypad_debounce(keypad[CONF_DEBOUNCE_TIME]))
     cg.add(var.set_time(await cg.get_variable(config[CONF_TIME_ID])))
     cg.add(var.set_latch_pin(await cg.gpio_pin_expression(config[CONF_LATCH_PIN])))
     cg.add(var.set_button_pin(await cg.gpio_pin_expression(config[CONF_BUTTON_PIN])))

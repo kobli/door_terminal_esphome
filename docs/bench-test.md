@@ -54,6 +54,8 @@ other end. Never touch 3V3, VIN, GND, D26 or D27 with it.
 | 2026-12-29 | Hadex M432F, wire instead of a keypad, LEDs instead of latch and backlight, Home Assistant 2026.12.3 | All passed, except the time-limited code in test 18: skipped |
 | 2026-12-30 | Same board, trial firmware for HTTPS | Lowest free memory 68 KB with 4 browser connections and MQTT over TLS. MQTT with and without TLS, hotspot, network list, relay polarity and certificate work. One MQTT reconnect under this load |
 | 2026-12-30 | Same board, new firmware | Passed: 25, factory reset, setup through the hotspot, update on the page, LED on the board, MQTT without TLS. The others of part D are open |
+| 2027-01-02 | Real keypad on the 3-4 m cable of door 1, firmware with ESPHome's keypad scanner | Failed: only key 7 always worked, key 0 about 1 time in 10. Led to the own scanner |
+| 2027-01-02 | Same keypad and cable, no extra resistors, firmware with the own scanner (100 µs wait) | The keypad works |
 
 ## Tests
 

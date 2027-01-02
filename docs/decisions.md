@@ -3,7 +3,9 @@
 | Decision | Reason |
 |---|---|
 | ESP32 (Hadex M432F, ESP-WROOM-32) | Has Wi-Fi and enough pins, already available |
-| ESPHome with an own component | Wi-Fi, OTA, time, keypad and PWM are ready-made; only the door logic is ours |
+| ESPHome with an own component | Wi-Fi, time, MQTT and PWM are ready-made; only the door logic is ours |
+| Own keypad scanner instead of ESPHome's `matrix_keypad` | That one reads the columns right after switching a row, with no setting to wait. With 3-4 m of cable only key 7 worked reliably; the probable cause is crosstalk in the twisted pairs, not measured. Ours waits 100 µs, never drives a row HIGH and never logs keys |
+| The keypad works without extra pull-up resistors | Wanted by the owner; another program read the same keypad and cable without them |
 | Logic in plain C++, separate from ESPHome | Tested on a PC, including power cuts; the simulator runs the same code as the device |
 | Own web page, not ESPHome's `web_server` | That one shows ESPHome entities; codes and settings are not entities |
 | No `captive_portal` and no ESPHome updates | The portal adds an unprotected firmware upload and Wi-Fi form and forbids HTTPS. The page has its own update behind the login |

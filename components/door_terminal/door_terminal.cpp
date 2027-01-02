@@ -17,6 +17,10 @@ namespace esphome::door_terminal {
 static const char *const TAG = "door_terminal";
 static constexpr size_t OUTBOX_LIMIT = 40;
 static constexpr uint32_t CONFIRM_FIRMWARE_MS = 60000;
+static constexpr uint32_t SCAN_INTERVAL_MS = 10;
+// A few metres of cable need some 20-30 us to settle with the weak pull-ups of the chip. Read earlier, the edge on a row
+// shows up on the column next to it in the cable and looks like a second key.
+static constexpr uint32_t ROW_SETTLE_US = 100;
 
 // ESPHome decides between plain and encrypted MQTT when it is compiled. Here it is a setting, so the firmware is built
 // with TLS and __wrap_esp_mqtt_client_init() below changes the rest. If that ever fails, the connection uses TLS.
@@ -125,7 +129,7 @@ void DoorTerminal::setup() {
     this->restart_soon_();
   });
 
-  this->keypad_->add_on_key_callback([this](uint8_t key) { this->terminal_->key(static_cast<char>(key)); });
+  this->setup_keypad_();
   if (this->config_.mqtt.enabled() && !this->provisioning_.hotspot())
     this->start_mqtt_();
 }
@@ -190,6 +194,38 @@ void DoorTerminal::start_mqtt_() {
       [this](StringRef topic, StringRef payload) { this->terminal_->on_get(payload.c_str(), payload.size()); }, 1);
 }
 
+void DoorTerminal::setup_keypad_() {
+  for (auto *pin : this->row_pins_) {
+    pin->digital_write(false);  // stays so: a row is either LOW or an input, never HIGH
+    pin->setup();
+    pin->pin_mode(gpio::FLAG_INPUT | gpio::FLAG_PULLUP);
+  }
+  for (auto *pin : this->column_pins_)
+    pin->setup();
+}
+
+// Never log the keys here, they are the codes.
+void DoorTerminal::scan_keypad_() {
+  const uint64_t now = millis_64();
+  if (now < this->next_scan_)
+    return;
+  this->next_scan_ = now + SCAN_INTERVAL_MS;
+  uint32_t closed = 0, key = 1;
+  for (auto *row : this->row_pins_) {
+    row->pin_mode(gpio::FLAG_OUTPUT);
+    delayMicroseconds(ROW_SETTLE_US);
+    for (auto *column : this->column_pins_) {
+      if (!column->digital_read())
+        closed |= key;
+      key <<= 1;
+    }
+    row->pin_mode(gpio::FLAG_INPUT | gpio::FLAG_PULLUP);
+  }
+  const int pressed = this->key_scanner_.update(now, closed);
+  if (pressed != doorcore::KeyScanner::NONE)
+    this->terminal_->key(this->keypad_keys_[pressed]);
+}
+
 void DoorTerminal::check_button_() {
   const uint64_t now = millis_64();
   const auto action = this->button_.update(now, this->button_pin_->digital_read());
@@ -236,6 +272,7 @@ void DoorTerminal::loop() {
     }
   }
   this->terminal_->loop(millis_64(), clock);
+  this->scan_keypad_();
   this->check_button_();
 
   const bool wifi_connected = wifi::global_wifi_component->is_connected();
@@ -284,6 +321,10 @@ void DoorTerminal::dump_config() {
                 : this->config_.relay == doorcore::Relay::ACTIVE_LOW ? "switches on LOW"
                                                                          : "switches on HIGH");
   LOG_PIN("  Latch pin: ", this->latch_pin_);
+  for (auto *pin : this->row_pins_)
+    LOG_PIN("  Keypad row: ", pin);
+  for (auto *pin : this->column_pins_)
+    LOG_PIN("  Keypad column: ", pin);
 }
 
 // ---- Host

@@ -61,6 +61,6 @@ rooms.
 
 ## Digits in logs
 
-ESPHome's keypad component writes every key to its debug log, and its Wi-Fi component the password of the hotspot. The
-configuration sets both to `INFO` and turns off logging over MQTT; the component refuses to build otherwise. Do not raise the
+The terminal never logs keys. ESPHome's Wi-Fi component writes the password of the hotspot to its debug log, so the
+configuration sets it to `INFO` and turns off logging over MQTT; the component refuses to build otherwise. Do not raise the
 log level for a terminal in use.
